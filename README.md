@@ -1,4 +1,4 @@
-# 🎟️ SeatSync: High-Concurrency Ticket Booking Microservices
+# 🎟️ SeatSync: High-Concurrency Ticket Booking Microservices 
 
 <p align="center">
   <img src="https://img.shields.io/badge/Spring_Boot-3.3.2-6DB33F?style=for-the-badge&logo=spring-boot&logoColor=white" />
