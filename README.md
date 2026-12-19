@@ -121,7 +121,7 @@ SeatSync employs a stateless authentication architecture using JSON Web Tokens (
 Make sure you have the following installed:
 * **Java 17+** (fully supports JDK 21 and JDK 25)
 * **Maven 3.8+**
-* **Node.js 18+** & **npm**
+* **Node.js 24** & **npm**
 * **Docker & Docker Compose**
 
 ### Step 1: Compile the Backend
@@ -158,7 +158,7 @@ For Kubernetes, provision the separately managed Secrets `seatsync-jwt` with key
 Navigate to the frontend directory, install npm packages, and start the development server:
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 Open `http://localhost:5173` to interact with SeatSync!
@@ -167,9 +167,13 @@ Open `http://localhost:5173` to interact with SeatSync!
 
 ## 🧪 Verification & Automated Testing
 
-### Running Unit Tests
-We have included a mock-based test suite verifying backend payment idempotency behavior. Run the tests using Maven:
+GitHub Actions runs Java unit and MVC tests, PostgreSQL integration tests, and the frontend lint and production build on pushes and pull requests to `main`.
+
+Run the backend checks from the repository root:
+
 ```bash
-mvn test -pl booking-service
+mvn -DexcludedGroups=integration verify
+mvn -pl booking-service,event-service -am -Dgroups=integration test
 ```
-*(No Redis or Kafka instance required for tests—uses Mockito class instrumentation).*
+
+The second command requires Docker to start temporary PostgreSQL containers. The inventory tests check that a rejected group leaves no partial hold and that overlapping reservations leave only one winning group. In `frontend`, run `npm ci`, `npm run lint`, and `npm run build`.

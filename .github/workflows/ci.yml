@@ -6,20 +6,60 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
-
+  backend:
+    name: Java build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-    - name: Checkout Repository
-      uses: actions/checkout@v3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: maven
+      - name: Verify Maven project
+        run: mvn --batch-mode --no-transfer-progress -DexcludedGroups=integration verify
 
-    - name: Set up JDK 17
-      uses: actions/setup-java@v3
-      with:
-        java-version: '17'
-        distribution: 'temurin'
-        cache: maven
+  integration:
+    name: PostgreSQL integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: maven
+      - name: Check Docker availability
+        run: docker info --format '{{.ServerVersion}}'
+      - name: Exercise booking and inventory
+        run: mvn --batch-mode --no-transfer-progress -pl booking-service,event-service -am -Dgroups=integration test
 
-    - name: Build and Test with Maven (skipping integration tests)
-      run: mvn clean package -DskipTests
+  frontend:
+    name: Frontend lint and production build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
