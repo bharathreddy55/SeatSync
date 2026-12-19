@@ -48,7 +48,7 @@ eureka:
       defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:https://localhost:8761/eureka/}
 
 jwt:
-  secret: 9a67678127436d396c26262a472c5a2c4e2c3954625b6a707172737475767778
+  secret: ${JWT_SECRET}
   expiration: 3600000 # 1 hour
   refreshExpiration: 604800000 # 7 days
 

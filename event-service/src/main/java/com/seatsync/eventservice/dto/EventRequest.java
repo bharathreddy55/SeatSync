@@ -1,5 +1,6 @@
 package com.seatsync.eventservice.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
@@ -9,7 +10,7 @@ public class EventRequest {
     private LocalDate date;
     private LocalTime time;
     private String description;
-    private Double price;
+    private BigDecimal price;
     private Integer rows;
     private Integer cols;
 
@@ -25,8 +26,8 @@ public class EventRequest {
     public void setTime(LocalTime time) { this.time = time; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
-    public Double getPrice() { return price; }
-    public void setPrice(Double price) { this.price = price; }
+    public BigDecimal getPrice() { return price; }
+    public void setPrice(BigDecimal price) { this.price = price; }
     public Integer getRows() { return rows; }
     public void setRows(Integer rows) { this.rows = rows; }
     public Integer getCols() { return cols; }

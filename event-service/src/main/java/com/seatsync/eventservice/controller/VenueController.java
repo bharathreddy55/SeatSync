@@ -2,7 +2,9 @@ package com.seatsync.eventservice.controller;
 
 import com.seatsync.eventservice.dto.VenueRequest;
 import com.seatsync.eventservice.model.Venue;
+import com.seatsync.eventservice.security.EventAccess;
 import com.seatsync.eventservice.service.VenueService;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
@@ -12,13 +14,17 @@ import java.util.List;
 public class VenueController {
 
     private final VenueService venueService;
+    private final EventAccess access;
 
-    public VenueController(VenueService venueService) {
+    public VenueController(VenueService venueService, EventAccess access) {
         this.venueService = venueService;
+        this.access = access;
     }
 
     @PostMapping
-    public ResponseEntity<Venue> createVenue(@RequestBody VenueRequest request) {
+    public ResponseEntity<Venue> createVenue(@RequestBody VenueRequest request,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        access.requireOrganizer(authorization);
         return ResponseEntity.ok(venueService.createVenue(request));
     }
 

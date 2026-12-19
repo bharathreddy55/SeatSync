@@ -1,6 +1,8 @@
 package com.seatsync.eventservice.model;
 
 import jakarta.persistence.*;
+import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "seats")
@@ -18,10 +20,16 @@ public class Seat {
 
     @Column(nullable = false)
     private Double price;
+    private Long priceMinor;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private SeatStatus status;
+
+    private UUID holdId;
+    private Instant holdExpiresAt;
+    private Long holdPriceMinor;
+    private Integer holdSize;
 
     @Version
     private Long version;
@@ -45,8 +53,18 @@ public class Seat {
     public void setSeatNumber(String seatNumber) { this.seatNumber = seatNumber; }
     public Double getPrice() { return price; }
     public void setPrice(Double price) { this.price = price; }
+    public Long getPriceMinor() { return priceMinor; }
+    public void setPriceMinor(Long priceMinor) { this.priceMinor = priceMinor; }
     public SeatStatus getStatus() { return status; }
     public void setStatus(SeatStatus status) { this.status = status; }
+    public UUID getHoldId() { return holdId; }
+    public void setHoldId(UUID holdId) { this.holdId = holdId; }
+    public Instant getHoldExpiresAt() { return holdExpiresAt; }
+    public void setHoldExpiresAt(Instant holdExpiresAt) { this.holdExpiresAt = holdExpiresAt; }
+    public Long getHoldPriceMinor() { return holdPriceMinor; }
+    public void setHoldPriceMinor(Long holdPriceMinor) { this.holdPriceMinor = holdPriceMinor; }
+    public int getHoldSize() { return holdSize == null ? 1 : holdSize; }
+    public void setHoldSize(Integer holdSize) { this.holdSize = holdSize; }
     public Long getVersion() { return version; }
     public void setVersion(Long version) { this.version = version; }
 

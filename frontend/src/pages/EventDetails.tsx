@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import api from '../api';
+import api, { getErrorMessage } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { Calendar, MapPin, Clock, AlertCircle, Info, Landmark } from 'lucide-react';
 
@@ -82,34 +82,22 @@ export const EventDetails: React.FC = () => {
   };
 
   const handleBookSelectedSeats = async () => {
-    if (selectedSeats.length !== maxSeats) return;
+    if (!event || selectedSeats.length !== maxSeats || holdingSeatId !== null) return;
     if (!user) {
       navigate('/login');
       return;
     }
 
-    setHoldingSeatId(selectedSeats[0].id); // mock locking indicator state
+    setHoldingSeatId(selectedSeats[0].id);
     setError('');
     try {
-      // Call booking-service to place holds / create pending bookings concurrently
-      const holdPromises = selectedSeats.map(seat =>
-        api.post('/api/bookings/book', {
-          userId: user.id,
-          eventId: event?.id,
-          seatId: seat.id
-        })
-      );
-      const responses = await Promise.all(holdPromises);
-      
-      // Navigate to Checkout with comma-separated booking IDs
-      const bookingIds = responses.map(res => res.data.id).join(',');
-      navigate(`/checkout/${bookingIds}`);
-    } catch (err: any) {
-      console.error(err);
-      setError(
-        err.response?.data?.message || 
-        'One or more selected seats are currently locked or held by another user. Please select other seats.'
-      );
+      const response = await api.post<{ id: number }>('/api/bookings/reservations', {
+        eventId: event.id,
+        seatIds: selectedSeats.map(seat => seat.id),
+      });
+      navigate(`/checkout/${response.data.id}`);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Could not reserve the selected seats. Please try again.'));
       // Refresh seat inventory list
       fetchEventAndSeats();
       setSelectedSeats([]);
@@ -324,7 +312,7 @@ export const EventDetails: React.FC = () => {
               <div className="space-y-1">
                 <h4 className="text-xs font-extrabold uppercase tracking-wide">Multi-Seat Holds</h4>
                 <p className="text-xxs leading-relaxed text-gray-400">
-                  Selecting your seats maps them to Redis holds concurrently. All selected seats must be purchased within 5 minutes to guarantee booking confirmation.
+                  Your selected seats are held together for five minutes. Confirm the reservation before the hold expires.
                 </p>
               </div>
             </div>

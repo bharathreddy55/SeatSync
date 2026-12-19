@@ -1,9 +1,10 @@
 package com.seatsync.bookingservice.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.NotNull;
 
 public class BookingRequest {
-    @NotNull(message = "User ID is required")
+    @JsonIgnore
     private Long userId;
 
     @NotNull(message = "Event ID is required")

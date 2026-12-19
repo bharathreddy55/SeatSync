@@ -10,6 +10,8 @@ public class BookingNotificationEvent {
     private Long eventId;
     private String eventTitle;
     private Double price;
+    private Long amountMinor;
+    private String currency;
     private String status;
 
     public BookingNotificationEvent() {}
@@ -45,6 +47,10 @@ public class BookingNotificationEvent {
     public void setEventTitle(String eventTitle) { this.eventTitle = eventTitle; }
     public Double getPrice() { return price; }
     public void setPrice(Double price) { this.price = price; }
+    public Long getAmountMinor() { return amountMinor; }
+    public void setAmountMinor(Long amountMinor) { this.amountMinor = amountMinor; }
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
 

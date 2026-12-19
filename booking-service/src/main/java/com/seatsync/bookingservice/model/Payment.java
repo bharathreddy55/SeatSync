@@ -20,6 +20,8 @@ public class Payment {
 
     @Column(nullable = false)
     private Double amount;
+    private Long amountMinor;
+    private String currency;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -62,6 +64,12 @@ public class Payment {
     public void setBookingId(Long bookingId) { this.bookingId = bookingId; }
     public Double getAmount() { return amount; }
     public void setAmount(Double amount) { this.amount = amount; }
+    public Long getAmountMinor() { return amountMinor; }
+    public String getCurrency() { return currency; }
+    public void setQuotedAmount(Long amountMinor, String currency) {
+        this.amountMinor = amountMinor;
+        this.currency = currency;
+    }
     public PaymentStatus getStatus() { return status; }
     public void setStatus(PaymentStatus status) { this.status = status; }
     public String getTransactionId() { return transactionId; }

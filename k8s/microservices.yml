@@ -106,7 +106,7 @@ spec:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: seatsync-secrets
+                  name: seatsync-jwt
                   key: JWT_SECRET
             - name: DB_NAME
               value: seatsync_user_db
@@ -159,6 +159,16 @@ spec:
                   key: DB_PASSWORD
             - name: DB_NAME
               value: seatsync_event_db
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: seatsync-jwt
+                  key: JWT_SECRET
+            - name: INVENTORY_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: seatsync-inventory-signing
+                  key: INVENTORY_SIGNING_KEY
           envFrom:
             - configMapRef:
                 name: seatsync-config
@@ -208,6 +218,16 @@ spec:
                   key: DB_PASSWORD
             - name: DB_NAME
               value: seatsync_booking_db
+            - name: INVENTORY_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: seatsync-inventory-signing
+                  key: INVENTORY_SIGNING_KEY
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: seatsync-jwt
+                  key: JWT_SECRET
           envFrom:
             - configMapRef:
                 name: seatsync-config

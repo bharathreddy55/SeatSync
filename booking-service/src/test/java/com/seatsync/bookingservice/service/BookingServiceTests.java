@@ -11,11 +11,11 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
-import org.springframework.web.client.RestTemplate;
-
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,10 +27,7 @@ public class BookingServiceTests {
     private BookingRepository bookingRepository;
 
     @Mock
-    private SeatLockService seatLockService;
-
-    @Mock
-    private RestTemplate restTemplate;
+    private InventoryStatusClient inventory;
 
     @Mock
     private PlatformTransactionManager transactionManager;
@@ -44,7 +41,7 @@ public class BookingServiceTests {
     public void setUp() {
         MockitoAnnotations.openMocks(this);
         when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
-        bookingService = new BookingService(bookingRepository, seatLockService, restTemplate, transactionManager);
+        bookingService = new BookingService(bookingRepository, inventory, transactionManager);
     }
 
     @Test
@@ -54,41 +51,39 @@ public class BookingServiceTests {
         request.setEventId(2L);
         request.setSeatId(3L);
 
-        Map<String, Object> seatMap = new HashMap<>();
-        seatMap.put("status", "AVAILABLE");
-
-        when(seatLockService.acquireLock(3L, 1L)).thenReturn(true);
-        when(restTemplate.getForObject(anyString(), eq(Map.class))).thenReturn(seatMap);
-        
-        Booking savedBooking = Booking.builder()
-                .id(100L)
-                .userId(1L)
-                .eventId(2L)
-                .seatId(3L)
-                .status(BookingStatus.PENDING)
-                .build();
-        when(bookingRepository.save(any(Booking.class))).thenReturn(savedBooking);
+        Instant expiresAt = Instant.now().plusSeconds(300);
+        when(inventory.hold(eq(3L), eq(2L), any(UUID.class)))
+                .thenReturn(new InventoryStatusClient.HoldResponse(expiresAt, 4599L, "USD"));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> {
+            Booking saved = invocation.getArgument(0);
+            saved.setId(100L);
+            return saved;
+        });
 
         BookingResponse response = bookingService.createBooking(request);
 
         assertNotNull(response);
         assertEquals(100L, response.getId());
         assertEquals("PENDING", response.getStatus());
+        assertEquals(expiresAt, response.getExpiresAt());
+        assertEquals(4599L, response.getPriceMinor());
+        assertEquals("USD", response.getCurrency());
 
-        verify(seatLockService, times(1)).acquireLock(3L, 1L);
-        verify(restTemplate, times(1)).put(contains("HELD"), any());
+        verify(inventory).hold(eq(3L), eq(2L), any(UUID.class));
         verify(bookingRepository, times(1)).save(any(Booking.class));
     }
 
     @Test
-    public void testCreateBooking_LockFailed_ThrowsException() {
+    public void testCreateBooking_SeatUnavailable_ThrowsException() {
         BookingRequest request = new BookingRequest();
         request.setUserId(1L);
+        request.setEventId(2L);
         request.setSeatId(3L);
 
-        when(seatLockService.acquireLock(3L, 1L)).thenReturn(false);
+        when(inventory.hold(eq(3L), eq(2L), any(UUID.class)))
+                .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT));
 
-        assertThrows(IllegalStateException.class, () -> {
+        assertThrows(ResponseStatusException.class, () -> {
             bookingService.createBooking(request);
         });
 
@@ -101,18 +96,20 @@ public class BookingServiceTests {
         Booking booking = Booking.builder()
                 .id(bookingId)
                 .userId(1L)
+                .eventId(2L)
                 .seatId(3L)
                 .status(BookingStatus.PENDING)
                 .build();
 
-        when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
-        when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        UUID holdId = UUID.randomUUID();
+        booking.setHoldId(holdId);
+        booking.setExpiresAt(Instant.now().plusSeconds(300));
+        when(bookingRepository.findReservationForUpdate(bookingId)).thenReturn(List.of(booking));
 
-        BookingResponse response = bookingService.cancelBooking(bookingId);
+        BookingResponse response = bookingService.cancelBooking(bookingId, 1L);
 
         assertNotNull(response);
         assertEquals("CANCELLED", response.getStatus());
-        verify(restTemplate, times(1)).put(contains("AVAILABLE"), any());
-        verify(seatLockService, times(1)).releaseLock(3L, 1L);
+        verify(inventory).updateBookings(List.of(booking), InventoryStatusClient.Status.AVAILABLE);
     }
 }

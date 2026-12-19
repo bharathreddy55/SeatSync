@@ -10,11 +10,16 @@ server:
 spring:
   application:
     name: booking-service
+  task:
+    scheduling:
+      pool:
+        size: 2
   datasource:
     url: ${SPRING_DATASOURCE_URL:${BOOKING_DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:seatsync_booking_db}}}
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD:postgres}
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
     show-sql: true
@@ -35,8 +40,15 @@ spring:
       sasl.mechanism: ${KAFKA_SASL_MECHANISM:PLAIN}
       sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
     producer:
+      acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        enable.idempotence: true
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+        max.block.ms: 5000
+        spring.json.type.mapping: "booking-confirmed-v1:com.seatsync.bookingservice.dto.BookingNotificationEvent"
 
 eureka:
   instance:

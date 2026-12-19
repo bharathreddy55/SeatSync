@@ -17,7 +17,6 @@ public class RegisterRequest {
     private String password;
 
     private String phoneNumber;
-    private String role;
 
     public RegisterRequest() {}
 
@@ -29,6 +28,4 @@ public class RegisterRequest {
     public void setPassword(String password) { this.password = password; }
     public String getPhoneNumber() { return phoneNumber; }
     public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
-    public String getRole() { return role; }
-    public void setRole(String role) { this.role = role; }
 }

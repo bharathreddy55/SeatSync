@@ -2,7 +2,9 @@ package com.seatsync.eventservice.controller;
 
 import com.seatsync.eventservice.dto.EventRequest;
 import com.seatsync.eventservice.model.Event;
+import com.seatsync.eventservice.security.EventAccess;
 import com.seatsync.eventservice.service.EventService;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
@@ -12,13 +14,17 @@ import java.util.List;
 public class EventController {
 
     private final EventService eventService;
+    private final EventAccess access;
 
-    public EventController(EventService eventService) {
+    public EventController(EventService eventService, EventAccess access) {
         this.eventService = eventService;
+        this.access = access;
     }
 
     @PostMapping
-    public ResponseEntity<Event> createEvent(@RequestBody EventRequest request) {
+    public ResponseEntity<Event> createEvent(@RequestBody EventRequest request,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        access.requireOrganizer(authorization);
         return ResponseEntity.ok(eventService.createEvent(request));
     }
 
@@ -38,7 +44,9 @@ public class EventController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteEvent(@PathVariable("id") Long id) {
+    public ResponseEntity<Void> deleteEvent(@PathVariable("id") Long id,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        access.requireOrganizer(authorization);
         eventService.deleteEvent(id);
         return ResponseEntity.noContent().build();
     }

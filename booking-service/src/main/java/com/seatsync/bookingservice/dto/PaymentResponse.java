@@ -6,6 +6,8 @@ public class PaymentResponse {
     private Long id;
     private Long bookingId;
     private Double amount;
+    private Long amountMinor;
+    private String currency;
     private String status;
     private String transactionId;
     private String idempotencyKey;
@@ -31,6 +33,12 @@ public class PaymentResponse {
     public void setBookingId(Long bookingId) { this.bookingId = bookingId; }
     public Double getAmount() { return amount; }
     public void setAmount(Double amount) { this.amount = amount; }
+    public Long getAmountMinor() { return amountMinor; }
+    public String getCurrency() { return currency; }
+    public void setQuotedAmount(Long amountMinor, String currency) {
+        this.amountMinor = amountMinor;
+        this.currency = currency;
+    }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public String getTransactionId() { return transactionId; }

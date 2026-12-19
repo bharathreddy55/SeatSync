@@ -4,15 +4,19 @@ import com.seatsync.eventservice.dto.EventRequest;
 import com.seatsync.eventservice.model.Event;
 import com.seatsync.eventservice.model.Seat;
 import com.seatsync.eventservice.model.SeatStatus;
+import com.seatsync.eventservice.model.UsdSeatPrice;
 import com.seatsync.eventservice.model.Venue;
 import com.seatsync.eventservice.repository.EventRepository;
 import com.seatsync.eventservice.repository.SeatRepository;
 import com.seatsync.eventservice.repository.VenueRepository;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,6 +36,13 @@ public class EventService {
     @Transactional
     @CacheEvict(value = "events", allEntries = true)
     public Event createEvent(EventRequest request) {
+        long seatPrice;
+        try {
+            seatPrice = UsdSeatPrice.toMinorUnits(request.getPrice() != null ? request.getPrice() : BigDecimal.valueOf(100));
+        } catch (ArithmeticException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Seat price must be a positive USD amount with no fractions of a cent, up to $21,474,836.47.");
+        }
         Venue venue = venueRepository.findById(request.getVenueId())
                 .orElseThrow(() -> new IllegalArgumentException("Venue not found"));
 
@@ -60,9 +71,10 @@ public class EventService {
                 Seat seat = Seat.builder()
                         .eventId(event.getId())
                         .seatNumber(seatNumber)
-                        .price(request.getPrice() != null ? request.getPrice() : 100.0)
+                        .price(BigDecimal.valueOf(seatPrice, 2).doubleValue())
                         .status(SeatStatus.AVAILABLE)
                         .build();
+                seat.setPriceMinor(seatPrice);
                 seats.add(seat);
             }
             rowChar++;

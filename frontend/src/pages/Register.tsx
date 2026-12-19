@@ -2,13 +2,12 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api, { getErrorMessage } from '../api';
-import { UserPlus, Mail, Lock, User, AlertCircle, ShieldAlert } from 'lucide-react';
+import { UserPlus, Mail, Lock, User, AlertCircle } from 'lucide-react';
 
 export const Register: React.FC = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('USER');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -20,7 +19,7 @@ export const Register: React.FC = () => {
     setError('');
     setSubmitting(true);
     try {
-      const response = await api.post('/api/auth/register', { name, email, password, role });
+      const response = await api.post('/api/auth/register', { name, email, password });
       login(response.data);
       navigate('/');
     } catch (err: any) {
@@ -95,20 +94,6 @@ export const Register: React.FC = () => {
                 className="w-full bg-slate-900/60 border border-white/10 rounded-lg py-2.5 pl-10 pr-4 text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 transition-all text-sm"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-gray-300 text-sm font-semibold mb-1.5 flex items-center gap-1">
-              <ShieldAlert className="h-4 w-4 text-amber-500" /> Account Type (For Testing)
-            </label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="w-full bg-slate-900 border border-white/10 rounded-lg py-2.5 px-4 text-white focus:outline-none focus:border-emerald-400 transition-all text-sm"
-            >
-              <option value="USER">Customer (User)</option>
-              <option value="ADMIN">Organizer (Admin)</option>
-            </select>
           </div>
 
           <button

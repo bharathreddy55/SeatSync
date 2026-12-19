@@ -63,7 +63,7 @@ export const AdminDashboard: React.FC = () => {
   const [eDate, setEDate] = useState('');
   const [eTime, setETime] = useState('');
   const [eDesc, setEDesc] = useState('');
-  const [ePrice, setEPrice] = useState<number>(120.0);
+  const [ePrice, setEPrice] = useState('120.00');
   const [eRows, setERows] = useState<number>(5);
   const [eCols, setECols] = useState<number>(10);
   const [eSuccess, setESuccess] = useState('');
@@ -157,7 +157,7 @@ export const AdminDashboard: React.FC = () => {
         date: eDate,
         time: eTime,
         description: eDesc,
-        price: ePrice,
+        price: Number(ePrice),
         rows: eRows,
         cols: eCols
       });
@@ -400,14 +400,16 @@ export const AdminDashboard: React.FC = () => {
 
               <div>
                 <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2 flex items-center gap-1">
-                  <DollarSign className="h-3.5 w-3.5 text-emerald-400" /> Ticket Price ($)
+                  <DollarSign className="h-3.5 w-3.5 text-emerald-400" /> Ticket Price (USD)
                 </label>
                 <input
                   type="number"
                   required
                   value={ePrice}
-                  onChange={(e) => setEPrice(parseFloat(e.target.value))}
-                  min={1}
+                  onChange={(e) => setEPrice(e.target.value)}
+                  min={0.01}
+                  max={21474836.47}
+                  step={0.01}
                   className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold"
                 />
               </div>

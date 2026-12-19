@@ -70,6 +70,7 @@ services:
       - discovery-server
       - kafka
     environment:
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       USER_DB_URL: jdbc:postgresql://ep-green-sunset-az377eth-pooler.c-3.ap-southeast-1.aws.neon.tech/seatsync_user_db?sslmode=require
       DB_USER: neondb_owner
       DB_PASSWORD: npg_4OQ9qbWsENmv
@@ -93,6 +94,8 @@ services:
     depends_on:
       - discovery-server
     environment:
+      INVENTORY_SIGNING_KEY: "${INVENTORY_SIGNING_KEY:?Set INVENTORY_SIGNING_KEY to a separate base64 key}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       EVENT_DB_URL: jdbc:postgresql://ep-green-sunset-az377eth-pooler.c-3.ap-southeast-1.aws.neon.tech/seatsync_event_db?sslmode=require
       DB_USER: neondb_owner
       DB_PASSWORD: npg_4OQ9qbWsENmv
@@ -116,6 +119,8 @@ services:
       - discovery-server
       - kafka
     environment:
+      INVENTORY_SIGNING_KEY: "${INVENTORY_SIGNING_KEY:?Set INVENTORY_SIGNING_KEY to a separate base64 key}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       BOOKING_DB_URL: jdbc:postgresql://ep-green-sunset-az377eth-pooler.c-3.ap-southeast-1.aws.neon.tech/seatsync_booking_db?sslmode=require
       DB_USER: neondb_owner
       DB_PASSWORD: npg_4OQ9qbWsENmv

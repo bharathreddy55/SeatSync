@@ -7,8 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.Arrays;
-
 @Aspect
 @Component
 public class LoggingAspect {
@@ -18,19 +16,16 @@ public class LoggingAspect {
     @Around("execution(* com.seatsync.userservice.service.*.*(..))")
     public Object logServiceMethods(ProceedingJoinPoint joinPoint) throws Throwable {
         String methodName = joinPoint.getSignature().toShortString();
-        Object[] args = joinPoint.getArgs();
-        
-        log.info("AOP-LOG [START]: Method {} called with arguments: {}", methodName, Arrays.toString(args));
         long startTime = System.currentTimeMillis();
         
         try {
             Object result = joinPoint.proceed();
             long elapsedTime = System.currentTimeMillis() - startTime;
-            log.info("AOP-LOG [SUCCESS]: Method {} returned: {} in {}ms", methodName, result, elapsedTime);
+            log.info("Method {} completed in {}ms", methodName, elapsedTime);
             return result;
         } catch (Throwable t) {
             long elapsedTime = System.currentTimeMillis() - startTime;
-            log.error("AOP-LOG [FAILURE]: Method {} failed with exception: {} after {}ms", methodName, t.getMessage(), elapsedTime);
+            log.warn("Method {} failed with {} after {}ms", methodName, t.getClass().getSimpleName(), elapsedTime);
             throw t;
         }
     }

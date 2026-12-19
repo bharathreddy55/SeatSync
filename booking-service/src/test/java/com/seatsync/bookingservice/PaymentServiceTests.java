@@ -3,26 +3,27 @@ package com.seatsync.bookingservice;
 import com.seatsync.bookingservice.dto.PaymentRequest;
 import com.seatsync.bookingservice.dto.PaymentResponse;
 import com.seatsync.bookingservice.model.Booking;
+import com.seatsync.bookingservice.model.BookingNotification;
 import com.seatsync.bookingservice.model.BookingStatus;
 import com.seatsync.bookingservice.model.Payment;
 import com.seatsync.bookingservice.model.PaymentStatus;
 import com.seatsync.bookingservice.repository.BookingRepository;
+import com.seatsync.bookingservice.repository.BookingNotificationRepository;
 import com.seatsync.bookingservice.repository.PaymentRepository;
-import com.seatsync.bookingservice.service.BookingEventProducer;
+import com.seatsync.bookingservice.service.InventoryStatusClient;
 import com.seatsync.bookingservice.service.PaymentService;
-import com.seatsync.bookingservice.service.SeatLockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
-import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.Map;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,13 +38,10 @@ public class PaymentServiceTests {
     private BookingRepository bookingRepository;
 
     @Mock
-    private SeatLockService seatLockService;
+    private BookingNotificationRepository notifications;
 
     @Mock
-    private BookingEventProducer bookingEventProducer;
-
-    @Mock
-    private RestTemplate restTemplate;
+    private InventoryStatusClient inventory;
 
     @Mock
     private PlatformTransactionManager transactionManager;
@@ -57,7 +55,8 @@ public class PaymentServiceTests {
     public void setUp() {
         MockitoAnnotations.openMocks(this);
         when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
-        paymentService = new PaymentService(paymentRepository, bookingRepository, seatLockService, bookingEventProducer, restTemplate, transactionManager);
+        paymentService = new PaymentService(paymentRepository, bookingRepository,
+                notifications, inventory, transactionManager);
     }
 
     @Test
@@ -65,7 +64,6 @@ public class PaymentServiceTests {
         String key = "test-idempotency-key";
         PaymentRequest request = new PaymentRequest();
         request.setBookingId(1L);
-        request.setAmount(100.0);
 
         Payment existingPayment = Payment.builder()
                 .id(99L)
@@ -77,28 +75,27 @@ public class PaymentServiceTests {
                 .paymentTime(LocalDateTime.now())
                 .build();
 
-        // Mock payment repository to return existing payment
+        when(bookingRepository.findReservationForUpdate(1L)).thenReturn(List.of(
+                Booking.builder().id(1L).userId(10L).status(BookingStatus.CONFIRMED).build()));
         when(paymentRepository.findByIdempotencyKey(key)).thenReturn(Optional.of(existingPayment));
 
-        PaymentResponse response = paymentService.processPayment(request, key);
+        PaymentResponse response = paymentService.processPayment(request, key, 10L, "customer@example.test");
 
         assertNotNull(response);
         assertEquals(99L, response.getId());
         assertEquals("TXN-12345", response.getTransactionId());
         assertEquals(PaymentStatus.SUCCESS.name(), response.getStatus());
 
-        // Verify that booking repository was NEVER called to load booking, and no new payment was saved
-        verify(bookingRepository, never()).findById(anyLong());
+        verify(bookingRepository).findReservationForUpdate(1L);
         verify(paymentRepository, never()).save(any(Payment.class));
+        verifyNoInteractions(notifications);
     }
 
     @Test
-    public void testProcessPayment_SuccessFlow() {
+    public void testProcessPayment_ConfirmsAllSeatsWithOnePayment() {
         String key = "new-idempotency-key";
         PaymentRequest request = new PaymentRequest();
         request.setBookingId(1L);
-        request.setAmount(150.0);
-        request.setCardNumber("1234567812345678");
 
         Booking pendingBooking = Booking.builder()
                 .id(1L)
@@ -109,34 +106,48 @@ public class PaymentServiceTests {
                 .build();
 
         when(paymentRepository.findByIdempotencyKey(key)).thenReturn(Optional.empty());
-        when(bookingRepository.findById(1L)).thenReturn(Optional.of(pendingBooking));
+        UUID holdId = UUID.randomUUID();
+        pendingBooking.setHoldId(holdId);
+        pendingBooking.setExpiresAt(Instant.now().plusSeconds(300));
+        pendingBooking.setQuotedPrice(15049L, "USD");
+        pendingBooking.setReservationId(1L);
+        Booking secondSeat = Booking.builder()
+                .id(2L).userId(10L).eventId(20L).seatId(31L).status(BookingStatus.PENDING).build();
+        secondSeat.setHoldId(holdId);
+        secondSeat.setExpiresAt(pendingBooking.getExpiresAt());
+        secondSeat.setQuotedPrice(2050L, "USD");
+        secondSeat.setReservationId(1L);
+        var seats = List.of(pendingBooking, secondSeat);
+        when(bookingRepository.findReservationForUpdate(1L)).thenReturn(seats);
         
-        Payment savedPayment = Payment.builder()
-                .id(500L)
-                .bookingId(1L)
-                .amount(150.0)
-                .status(PaymentStatus.SUCCESS)
-                .transactionId("TXN-999")
-                .idempotencyKey(key)
-                .build();
-        
-        when(paymentRepository.save(any(Payment.class))).thenReturn(savedPayment);
+        var stored = new java.util.concurrent.atomic.AtomicReference<Payment>();
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
+            Payment payment = invocation.getArgument(0);
+            payment.setId(500L);
+            stored.set(payment);
+            return payment;
+        });
+        when(paymentRepository.findById(500L)).thenAnswer(invocation -> Optional.of(stored.get()));
 
-        Map<String, Object> mockMap = new HashMap<>();
-        mockMap.put("title", "Concert");
-        mockMap.put("seatNumber", "B12");
-        when(restTemplate.getForObject(anyString(), eq(Map.class))).thenReturn(mockMap);
+        var notice = new BookingNotification(seats, "customer@example.test", 170.99, 17099L);
+        when(notifications.findById(1L)).thenReturn(Optional.of(notice));
 
-        PaymentResponse response = paymentService.processPayment(request, key);
+        PaymentResponse response = paymentService.processPayment(request, key, 10L, "customer@example.test");
 
         assertNotNull(response);
         assertEquals(500L, response.getId());
         assertEquals(PaymentStatus.SUCCESS.name(), response.getStatus());
+        assertEquals(17099L, response.getAmountMinor());
+        assertEquals("USD", response.getCurrency());
 
-        verify(bookingRepository, times(2)).findById(1L);
-        verify(paymentRepository, times(1)).save(any(Payment.class));
-        verify(restTemplate, times(1)).put(contains("BOOKED"), any());
-        verify(seatLockService, times(1)).releaseLock(30L, 10L);
-        verify(bookingEventProducer, times(1)).sendBookingNotification(any());
+        assertEquals(BookingStatus.CONFIRMED, secondSeat.getStatus());
+        assertEquals(response.getId(), secondSeat.getPaymentId());
+        verify(bookingRepository, times(2)).findReservationForUpdate(1L);
+        var order = inOrder(paymentRepository, notifications, inventory);
+        order.verify(paymentRepository).save(any(Payment.class));
+        order.verify(notifications).save(any(BookingNotification.class));
+        order.verify(inventory).updateBookings(seats, InventoryStatusClient.Status.BOOKED);
+        order.verify(notifications).findById(1L);
+        assertTrue(notice.isDue(Instant.now()));
     }
 }

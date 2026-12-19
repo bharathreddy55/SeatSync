@@ -2,7 +2,10 @@ package com.seatsync.bookingservice.controller;
 
 import com.seatsync.bookingservice.dto.PaymentRequest;
 import com.seatsync.bookingservice.dto.PaymentResponse;
+import com.seatsync.bookingservice.model.PaymentStatus;
+import com.seatsync.bookingservice.security.BookingAccess;
 import com.seatsync.bookingservice.service.PaymentService;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
@@ -12,19 +15,25 @@ import jakarta.validation.Valid;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final BookingAccess access;
 
-    public PaymentController(PaymentService paymentService) {
+    public PaymentController(PaymentService paymentService, BookingAccess access) {
         this.paymentService = paymentService;
+        this.access = access;
     }
 
     @PostMapping
     public ResponseEntity<PaymentResponse> processPayment(
             @Valid @RequestBody PaymentRequest request,
-            @RequestHeader("Idempotency-Key") String idempotencyKey
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization
     ) {
-        if (idempotencyKey == null || idempotencyKey.trim().isEmpty()) {
+        var caller = access.authenticate(authorization);
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 255) {
             return ResponseEntity.badRequest().build();
         }
-        return ResponseEntity.ok(paymentService.processPayment(request, idempotencyKey));
+        PaymentResponse payment = paymentService.processPayment(request, idempotencyKey, caller.userId(), caller.email());
+        return PaymentStatus.PENDING.name().equals(payment.getStatus())
+                ? ResponseEntity.accepted().body(payment) : ResponseEntity.ok(payment);
     }
 }

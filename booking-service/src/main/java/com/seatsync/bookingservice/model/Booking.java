@@ -5,6 +5,8 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "bookings")
@@ -30,6 +32,12 @@ public class Booking {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private BookingStatus status;
+
+    private UUID holdId;
+    private Long reservationId;
+    private Instant expiresAt;
+    private Long priceMinor;
+    private String currency;
 
     @CreatedDate
     @Column(name = "booking_time", nullable = false, updatable = false)
@@ -63,6 +71,18 @@ public class Booking {
     public void setPaymentId(Long paymentId) { this.paymentId = paymentId; }
     public BookingStatus getStatus() { return status; }
     public void setStatus(BookingStatus status) { this.status = status; }
+    public UUID getHoldId() { return holdId; }
+    public void setHoldId(UUID holdId) { this.holdId = holdId; }
+    public Long getReservationId() { return reservationId; }
+    public void setReservationId(Long reservationId) { this.reservationId = reservationId; }
+    public Instant getExpiresAt() { return expiresAt; }
+    public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }
+    public Long getPriceMinor() { return priceMinor; }
+    public String getCurrency() { return currency; }
+    public void setQuotedPrice(Long priceMinor, String currency) {
+        this.priceMinor = priceMinor;
+        this.currency = currency;
+    }
     public LocalDateTime getBookingTime() { return bookingTime; }
     public void setBookingTime(LocalDateTime bookingTime) { this.bookingTime = bookingTime; }
 

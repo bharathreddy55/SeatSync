@@ -56,21 +56,12 @@ public class UserService {
             throw new IllegalArgumentException("Email already in use");
         }
 
-        Role role = Role.USER;
-        if (request.getRole() != null) {
-            try {
-                role = Role.valueOf(request.getRole().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                // Default to USER if invalid
-            }
-        }
-
         User user = User.builder()
                 .name(request.getName())
                 .email(request.getEmail())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .phoneNumber(request.getPhoneNumber())
-                .role(role)
+                .role(Role.USER)
                 .build();
 
         userRepository.save(user);
@@ -90,7 +81,7 @@ public class UserService {
     }
 
     public AuthResponse refreshToken(String refreshToken) {
-        if (jwtTokenProvider.validateToken(refreshToken)) {
+        if (jwtTokenProvider.isRefreshTokenValid(refreshToken)) {
             String email = jwtTokenProvider.extractUsername(refreshToken);
             User user = userRepository.findByEmail(email)
                     .orElseThrow(() -> new IllegalArgumentException("User not found"));

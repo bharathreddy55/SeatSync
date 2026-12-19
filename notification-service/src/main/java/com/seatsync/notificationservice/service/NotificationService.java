@@ -8,6 +8,10 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.util.Locale;
+
 @Service
 public class NotificationService {
 
@@ -25,26 +29,20 @@ public class NotificationService {
     }
 
     public void sendBookingConfirmationEmail(BookingNotificationEvent event) {
-        log.info("=========================================");
-        log.info("PREPARING EMAIL NOTIFICATION");
-        log.info("To: {}", event.getUserEmail());
-        log.info("Subject: Booking Confirmed! - Ticket ID: {}", event.getBookingId());
-        
-        try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom("no-reply@seatsync.com");
-            message.setTo(event.getUserEmail());
-            message.setSubject("SeatSync Booking Confirmation - #" + event.getBookingId());
-            
-            String body = String.format(
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom("no-reply@seatsync.com");
+        message.setTo(event.getUserEmail());
+        message.setSubject("SeatSync Booking Confirmation - #" + event.getBookingId());
+
+        String body = String.format(
                 "Dear %s,\n\n" +
                 "Your ticket reservation for '%s' has been successfully confirmed!\n\n" +
                 "Booking Details:\n" +
                 "-----------------------------------------\n" +
                 "Ticket Reference: #%d\n" +
                 "Event: %s\n" +
-                "Seat Assigned: %s\n" +
-                "Amount Paid: $%s\n" +
+                "Reserved seats: %s\n" +
+                "Demo payment total: %s\n" +
                 "Status: %s\n" +
                 "-----------------------------------------\n\n" +
                 "Thank you for choosing SeatSync!\n\n" +
@@ -55,18 +53,21 @@ public class NotificationService {
                 event.getBookingId(),
                 event.getEventTitle(),
                 event.getSeatNumber(),
-                event.getPrice(),
+                formatAmount(event),
                 event.getStatus()
-            );
-            
-            message.setText(body);
-            mailSender.send(message);
-            
-            log.info("EMAIL SENT SUCCESSFULLY via JavaMailSender");
-        } catch (Exception e) {
-            log.error("FAILED to send email notification to {}: {}", event.getUserEmail(), e.getMessage());
+        );
+
+        message.setText(body);
+        mailSender.send(message);
+        log.info("Sent confirmation email for booking {}", event.getBookingId());
+    }
+
+    private static String formatAmount(BookingNotificationEvent event) {
+        var format = NumberFormat.getCurrencyInstance(Locale.US);
+        if (event.getAmountMinor() != null && "USD".equals(event.getCurrency())) {
+            return format.format(BigDecimal.valueOf(event.getAmountMinor(), 2));
         }
-        log.info("=========================================");
+        return event.getPrice() == null ? "Unavailable" : format.format(event.getPrice());
     }
 
     public void sendBookingConfirmationSms(BookingNotificationEvent event) {
@@ -82,7 +83,6 @@ public class NotificationService {
         log.info("=========================================");
         log.info("PREPARING PASSWORD RESET EMAIL");
         log.info("To: {}", event.getEmail());
-        log.info("Token: {}", event.getToken());
         
         try {
             SimpleMailMessage message = new SimpleMailMessage();

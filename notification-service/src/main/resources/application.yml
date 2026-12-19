@@ -22,7 +22,8 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring.json.trusted.packages: "*"
+        spring.json.trusted.packages: "com.seatsync.notificationservice.dto"
+        spring.json.type.mapping: "booking-confirmed-v1:com.seatsync.notificationservice.dto.BookingNotificationEvent,com.seatsync.userservice.dto.PasswordResetEvent:com.seatsync.notificationservice.dto.PasswordResetEvent"
     listener:
       ack-mode: manual
   mail:
@@ -31,6 +32,9 @@ spring:
     properties:
       mail:
         smtp:
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
           auth: false
           starttls:
             enable: false

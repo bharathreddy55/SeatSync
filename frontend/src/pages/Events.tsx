@@ -157,7 +157,7 @@ export const Events: React.FC = () => {
           </span>
         </h1>
         <p className="text-gray-400 text-lg max-w-2xl mx-auto font-medium">
-          Zero double-booking guarantee. High-concurrency seat maps locking ticket holds in real time using Redis Distributed Locks.
+          Browse events, pick your seats, and reserve them for five minutes while you check out.
         </p>
       </div>
 

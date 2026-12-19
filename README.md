@@ -70,21 +70,31 @@ In high-demand event ticketing systems (like Taylor Swift's Eras Tour or the Sup
 
 ## ⚡ Concurrency & Design Solutions Implemented
 
-### 1. Redis Distributed Seat Holds (TTL Reservation)
-When a user selects a seat, `booking-service` attempts to acquire a Redis hold key: `seat:hold:{seatId}` value `userId` with a TTL of 5 minutes (`SETNX`).
-* **Acquired:** The seat transitions to `HELD` status. The user has 5 minutes to complete payment.
-* **Released on Success:** When payment succeeds, the lock is deleted and the status updates to `BOOKED`.
-* **Released on Timeout:** If the user abandons checkout, Redis automatically expires the hold, and the seat is returned back to `AVAILABLE`.
+### 1. Five-minute seat holds
+The event database stores one hold ID and expiry for all seats in a reservation. Inventory holds, confirms, or releases the selected set in one transaction. If a seat cannot be held, none of the selection is reserved. Checkout uses the server's deadline. Once the hold expires, seat reads report the seats as available and new reservations can replace the expired hold.
 
-### 2. JPA Database Optimistic Locking
-To prevent race conditions at the database write stage, the `Seat` entity uses optimistic locking (`@Version`). If two transactions attempt to commit status changes on the same seat record simultaneously, Hibernate throws an `ObjectOptimisticLockingFailureException`, aborting the secondary transaction.
+An existing database may have `HELD` seats from older versions without a hold ID or expiry. Those seats stay blocked until an operator reconciles them against historical bookings. Legacy pending bookings appear as expired and cannot be paid.
+
+### 2. Database row locks
+Inventory serializes seat transitions with a database row lock. Confirmation requires the same hold ID and an active deadline. Booking also locks its row while processing demo payment or cancellation, so those operations cannot proceed concurrently for the same booking.
+
+Inventory and booking have separate databases. Booking commits a pending payment attempt before asking inventory to confirm the seat. A background worker resumes pending attempts after timeouts or restarts. Inventory treats confirmation of the same already booked hold as success, so the worker can finish a booking even if the original database commit failed. A definitive inventory rejection marks the attempt failed. This recovery applies to attempts created by this version.
 
 ### 3. Idempotent Payment processing
-The `/api/payments` endpoint requires a unique `Idempotency-Key` header.
-* On the first request, the transaction is processed and saved to the database.
-* If a network timeout occurs and the client retries with the same key, `booking-service` identifies the key in the database and returns the cached payment response immediately without double-charging the user's card.
+The demo `/api/payments` endpoint accepts a booking ID with an `Idempotency-Key` header. Inventory quotes the price when it holds a seat, and booking stores it in USD cents. Checkout and confirmation emails use that quote. Payment ignores the legacy browser amount field and simulates a payment without collecting card details or contacting a payment provider.
+* A successful simulation is saved to the database and the booking is marked confirmed. An uncertain result returns HTTP 202 with a pending status. My Bookings refreshes that status until it changes.
+* A matching retry reuses the stored attempt. A reservation has one reference, one demo payment for the sum of the saved seat prices, and one confirmation. The reservation keeps individual seat records for reporting.
+* Use `POST /api/bookings/reservations` with `eventId` and one to ten distinct `seatIds` for group checkout. Confirm or cancel with the returned reservation ID. Existing seat holds remain separate reservations and can be opened individually from My Bookings. Deploy the event and booking updates together before enabling the updated frontend.
+* Roll out the event service before booking so new holds return a quote. An unpaid reservation created before price snapshots must be cancelled or allowed to expire before reserving the seat again. Existing payment attempts keep their recorded amounts. Historical seats with invalid or fractional-cent prices require a price correction before they can be reserved.
 
-### 4. Stateless Session Management & Silent Token Refresh
+### 4. Durable booking confirmations
+The booking database stores a confirmation outbox entry with the customer's account email. The entry becomes eligible for publication when the booking and payment become confirmed. The publisher retries broker failures with increasing delays and removes the entry only after Kafka acknowledges it.
+
+Confirmations use the `booking-confirmations-v1` topic. Create this topic before deployment if broker topic creation is disabled. Older messages on `booking-notifications` are not replayed automatically because they may contain placeholder recipients. Payment attempts created before the outbox was added can still recover their booking, but have no saved recipient for confirmation.
+
+The consumer retries temporary email delivery failures. Delivery is at least once. If a process stops after Kafka or SMTP accepts a message but before its acknowledgement is recorded, the confirmation can be sent again.
+
+### 5. Stateless Session Management & Silent Token Refresh
 SeatSync employs a stateless authentication architecture using JSON Web Tokens (JWT) to secure access across microservices without relying on server-side session memory:
 * **Stateless Sessions:** Upon login, the user receives an `accessToken` (short-lived, e.g. 15 minutes) and a `refreshToken` (long-lived, e.g. 7 days). These are stored in the client's local storage.
 * **Securing Requests:** The React client attaches the `Authorization: Bearer <token>` header to all outgoing API requests routed through the Spring Cloud API Gateway.
@@ -100,7 +110,7 @@ SeatSync employs a stateless authentication architecture using JSON Web Tokens (
   * 🔐 Auto-refreshing JWT authentication loop.
   * 🗺️ Dynamic interactive seating grid (visualizing available, held, and booked seats).
   * ⏱️ Real-time checkout hold countdown timer (5:00 minutes).
-  * ⚡ Concurrency & Idempotency simulator (allows triggering double clicks to test backend idempotency).
+  * 💳 Demo checkout with a simulated payment and per-seat booking confirmation.
   * 📊 User Booking history & Admin Organiser dashboards.
 
 ---
@@ -121,11 +131,28 @@ mvn clean package -DskipTests
 ```
 
 ### Step 2: Boot Up the Infrastructure
-Start PostgreSQL, Redis, Kafka, Zookeeper, and the 6 microservice containers:
-```bash
+Set `JWT_SECRET` and `INVENTORY_SIGNING_KEY` in your shell or local `.env` file before running Compose. Generate distinct base64 keys with at least 32 random bytes each. User, booking and event services share `JWT_SECRET`. Only booking and event services receive `INVENTORY_SIGNING_KEY`. Existing browser sessions must sign in again after changing `JWT_SECRET`.
+
+For a local session in PowerShell, generate a key and run Compose from the same terminal:
+
+```powershell
+function New-SeatSyncSigningKey {
+    $bytes = [byte[]]::new(32)
+    $generator = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $generator.GetBytes($bytes) }
+    finally { $generator.Dispose() }
+    [Convert]::ToBase64String($bytes)
+}
+if (-not $env:JWT_SECRET) { $env:JWT_SECRET = New-SeatSyncSigningKey }
+if (-not $env:INVENTORY_SIGNING_KEY) { $env:INVENTORY_SIGNING_KEY = New-SeatSyncSigningKey }
 docker compose up --build
 ```
-*(Wait a minute for databases to initialize. The script in `docker/db-init` automatically creates the user, event, and booking databases on startup).*
+
+Compose starts PostgreSQL, Redis, Kafka, Zookeeper, and the six microservices. The script in `docker/db-init` creates the user, event, and booking databases on first startup.
+
+Registration creates customer accounts. Provision organizers through a trusted database operator workflow and review organizer assignments created by earlier versions. Only organizers can create venues or create and delete events. Seat status changes go directly from the booking service to the event service.
+
+For Kubernetes, provision the separately managed Secrets `seatsync-jwt` with key `JWT_SECRET` and `seatsync-inventory-signing` with key `INVENTORY_SIGNING_KEY`.
 
 ### Step 3: Start the React Frontend
 Navigate to the frontend directory, install npm packages, and start the development server:

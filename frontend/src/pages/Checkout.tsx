@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import api from '../api';
-import { CreditCard, AlertCircle, Clock, ShieldCheck, Ticket } from 'lucide-react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
+import api, { getErrorMessage } from '../api';
+import { formatUsdMinor } from '../money';
+import { CreditCard, AlertCircle, Clock, Ticket } from 'lucide-react';
 
 interface Booking {
   id: number;
@@ -9,7 +10,22 @@ interface Booking {
   eventId: number;
   seatId: number;
   status: string;
-  bookingTime: string;
+  expiresAt: string | null;
+  priceMinor: number | null;
+  currency: string | null;
+}
+
+interface ReservedSeat {
+  seatNumber: string;
+}
+
+interface Reservation {
+  id: number;
+  bookings: Booking[];
+}
+
+interface PaymentResult {
+  status: 'PENDING' | 'SUCCESS' | 'FAILED';
 }
 
 export const Checkout: React.FC = () => {
@@ -17,44 +33,91 @@ export const Checkout: React.FC = () => {
   const navigate = useNavigate();
 
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [reservationId, setReservationId] = useState<number | null>(null);
   const [eventTitle, setEventTitle] = useState('');
-  const [seatNumbers, setSeatNumbers] = useState<string[]>([]);
-  const [price, setPrice] = useState(0.0);
+  const [seats, setSeats] = useState<ReservedSeat[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [paying, setPaying] = useState(false);
+  const [action, setAction] = useState<'pay' | 'cancel' | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState('');
-  const [simulateDuplicate, setSimulateDuplicate] = useState(false);
-  const [cardNumber, setCardNumber] = useState('4111 2222 3333 9924');
-  const [cvv, setCvv] = useState('123');
+  const canAct = !loading && action === null && bookings.length > 0 &&
+    bookings.length === seats.length && bookings.every(booking => booking.status === 'PENDING');
+  const totalMinor = bookings.reduce((total, booking) => total + (booking.priceMinor ?? 0), 0);
+  const hasQuote = Number.isSafeInteger(totalMinor) && totalMinor > 0 &&
+    bookings.every(({ priceMinor, currency }) =>
+      currency === 'USD' && priceMinor !== null && Number.isSafeInteger(priceMinor) && priceMinor > 0);
   
   // Timer state
-  const [timeLeft, setTimeLeft] = useState<number>(300); // 5 minutes
+  const [timeLeft, setTimeLeft] = useState(0);
 
   useEffect(() => {
-    const key = window.crypto?.randomUUID ? window.crypto.randomUUID() : Math.random().toString(36).substring(2, 15);
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
     setIdempotencyKey(key);
-    fetchBookingDetails();
+    setLoading(true);
+    setError('');
+    setBookings([]);
+    setReservationId(null);
+    setSeats([]);
+    setEventTitle('');
+    setTimeLeft(0);
+
+    async function loadReservation() {
+      try {
+        if (!bookingId || !/^[1-9]\d*$/.test(bookingId)) {
+          setError('Open My Bookings to continue an existing reservation.');
+          return;
+        }
+
+        const { data: reservation } = await api.get<Reservation>(`/api/bookings/reservations/${bookingId}`, options);
+        const reservedBookings = reservation.bookings;
+        const eventId = reservedBookings[0].eventId;
+
+        const [reservedSeats, event] = await Promise.all([
+          Promise.all(reservedBookings.map(async booking =>
+            (await api.get<ReservedSeat>(`/api/seats/${booking.seatId}`, options)).data
+          )),
+          api.get<{ title: string }>(`/api/events/${eventId}`, options),
+        ]);
+
+        if (controller.signal.aborted) return;
+        setBookings(reservedBookings);
+        setReservationId(reservation.id);
+        setSeats(reservedSeats);
+        setEventTitle(event.data.title);
+        if (reservedBookings.some(booking => booking.status === 'PAYMENT_PENDING')) {
+          setError('A payment is being confirmed. You can follow its progress in My Bookings.');
+        } else if (reservedBookings.some(booking => booking.status === 'EXPIRED')) {
+          setError('Your reservation has expired. Open the event to select your seats again.');
+        } else if (reservedBookings.some(booking => booking.status !== 'PENDING')) {
+          setError('This reservation is no longer pending. Check My Bookings for its status.');
+        } else if (reservedBookings.some(booking => booking.currency !== 'USD' || !booking.priceMinor)) {
+          setError('This reservation has no saved price. Cancel it and reserve your seats again.');
+        }
+      } catch {
+        if (!controller.signal.aborted) setError('Failed to load reservation details.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    void loadReservation();
+    return () => controller.abort();
   }, [bookingId]);
 
   useEffect(() => {
     if (bookings.length === 0) return;
 
-    // Use bookingTime of the first booking as base reference (ensuring UTC parsing)
-    let bookingTimeString = bookings[0].bookingTime;
-    if (bookingTimeString && !bookingTimeString.endsWith('Z') && !bookingTimeString.includes('+')) {
-      bookingTimeString = bookingTimeString + 'Z';
-    }
-    const bookingTimeMs = new Date(bookingTimeString).getTime();
-    const expiryTimeMs = bookingTimeMs + 5 * 60 * 1000;
+    const expiryTimeMs = Math.min(...bookings.map(({ expiresAt }) =>
+      expiresAt ? Date.parse(expiresAt) : 0
+    ));
     
     const updateTimer = () => {
       const now = Date.now();
-      const diffSeconds = Math.max(0, Math.floor((expiryTimeMs - now) / 1000));
-      setTimeLeft(diffSeconds);
-      if (diffSeconds <= 0) {
-        setError('Your 5-minute seat hold has expired. Please return to the event details page and select your seats again.');
-      }
+      const remaining = Math.ceil((expiryTimeMs - now) / 1000);
+      setTimeLeft(Number.isFinite(remaining) ? Math.max(0, Math.min(300, remaining)) : 0);
     };
 
     updateTimer();
@@ -62,105 +125,45 @@ export const Checkout: React.FC = () => {
     return () => clearInterval(interval);
   }, [bookings]);
 
-  const fetchBookingDetails = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const bookingIdsList = bookingId ? bookingId.split(',') : [];
-      const bookingsRes = await Promise.all(
-        bookingIdsList.map(id => api.get(`/api/bookings/${id}`))
-      );
-      const retrievedBookings = bookingsRes.map(res => res.data);
-      setBookings(retrievedBookings);
-
-      // Fetch seat details for all bookings
-      const seatsRes = await Promise.all(
-        retrievedBookings.map(b => api.get(`/api/seats/${b.seatId}`))
-      );
-      setSeatNumbers(seatsRes.map(res => res.data.seatNumber));
-      
-      const totalAmount = seatsRes.reduce((sum, res) => sum + res.data.price, 0);
-      setPrice(totalAmount);
-
-      // Fetch event details (same for all bookings)
-      if (retrievedBookings.length > 0) {
-        const eventRes = await api.get(`/api/events/${retrievedBookings[0].eventId}`);
-        setEventTitle(eventRes.data.title);
-      }
-    } catch (err) {
-      console.error(err);
-      setError('Failed to load reservation details.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handlePayment = async () => {
+    if (!canAct || !hasQuote || reservationId === null) return;
     if (timeLeft <= 0) {
       setError('Cannot complete payment. Seat hold has expired.');
       return;
     }
 
-    setPaying(true);
+    setAction('pay');
     setError('');
 
     try {
-      const bookingIdsList = bookingId ? bookingId.split(',') : [];
-      const individualAmount = price / bookingIdsList.length;
-
-      if (simulateDuplicate) {
-        console.log("[Idempotency Test] Simulating concurrent duplicate payment requests...");
-        const paymentRequests = bookingIdsList.flatMap(id => [
-          api.post(
-            '/api/payments',
-            { bookingId: parseInt(id), amount: individualAmount },
-            { headers: { 'Idempotency-Key': `${idempotencyKey}-${id}` } }
-          ),
-          api.post(
-            '/api/payments',
-            { bookingId: parseInt(id), amount: individualAmount },
-            { headers: { 'Idempotency-Key': `${idempotencyKey}-${id}` } }
-          )
-        ]);
-        await Promise.all(paymentRequests);
-      } else {
-        const paymentRequests = bookingIdsList.map(id =>
-          api.post(
-            '/api/payments',
-            { bookingId: parseInt(id), amount: individualAmount },
-            { headers: { 'Idempotency-Key': `${idempotencyKey}-${id}` } }
-          )
-        );
-        await Promise.all(paymentRequests);
+      const { data: payment } = await api.post<PaymentResult>(
+        '/api/payments',
+        { bookingId: reservationId },
+        { headers: { 'Idempotency-Key': `${idempotencyKey}-${reservationId}` } },
+      );
+      if (payment.status === 'FAILED') {
+        setError('The reservation could not be confirmed. Check its status in My Bookings.');
+        return;
       }
-
-      navigate('/bookings', { state: { bookingSuccess: true } });
-    } catch (err: any) {
-      console.error(err);
-      setError(err.response?.data?.message || 'Payment processing failed.');
+      navigate('/bookings', { state: { bookingSuccess: payment.status === 'SUCCESS' } });
+    } catch (err) {
+      setError(getErrorMessage(err, 'Demo payment failed.'));
     } finally {
-      setPaying(false);
+      setAction(null);
     }
   };
 
   const handleCancelReservation = async () => {
-    setPaying(true);
+    if (!canAct || reservationId === null) return;
+    setAction('cancel');
     setError('');
     try {
-      const bookingIdsList = bookingId ? bookingId.split(',') : [];
-      await Promise.all(
-        bookingIdsList.map(id => api.put(`/api/bookings/${id}/cancel`))
-      );
-      if (bookings.length > 0) {
-        navigate(`/event/${bookings[0].eventId}`);
-      } else {
-        navigate('/');
-      }
+      await api.put(`/api/bookings/${reservationId}/cancel`);
+      navigate(`/events/${bookings[0].eventId}`);
     } catch (err) {
-      console.error("Failed to cancel reservations:", err);
-      setError("Failed to cancel reservation holds. Please try again.");
+      setError(getErrorMessage(err, 'The reservation could not be cancelled.'));
     } finally {
-      setPaying(false);
+      setAction(null);
     }
   };
 
@@ -197,116 +200,64 @@ export const Checkout: React.FC = () => {
         <div className="lg:col-span-7 glass-panel p-8 rounded-3xl shadow-2xl border border-white/5 space-y-8">
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <CreditCard className="h-6 w-6 text-emerald-400" />
-            <h2 className="text-2xl font-black text-white uppercase tracking-wider">Payment Details</h2>
+            <h2 className="text-2xl font-black text-white uppercase tracking-wider">Demo Checkout</h2>
           </div>
 
           {error && (
-            <div className="bg-rose-500/10 border border-rose-500/20 text-rose-300 p-4 rounded-xl flex items-center gap-3 shadow-md">
+            <div role="alert" className="bg-rose-500/10 border border-rose-500/20 text-rose-300 p-4 rounded-xl flex items-center gap-3 shadow-md">
               <AlertCircle className="h-5.5 w-5.5 shrink-0 text-rose-400" />
-              <p className="text-xs font-bold leading-relaxed">{error}</p>
+              <div className="space-y-1 text-xs">
+                <p className="font-bold leading-relaxed">{error}</p>
+                <Link to="/bookings" className="underline">Open My Bookings</Link>
+                {bookings.some(booking => booking.status === 'EXPIRED') && (
+                  <Link to={`/events/${bookings[0].eventId}`} className="ml-3 underline">Open event</Link>
+                )}
+              </div>
             </div>
           )}
 
-          {/* Micro-simulation of credit card widget */}
-          <div className="relative h-44 w-full bg-gradient-to-br from-indigo-600 via-indigo-900 to-slate-900 rounded-2xl p-6 shadow-2xl flex flex-col justify-between overflow-hidden border border-white/10">
-            <div className="absolute top-0 right-0 w-36 h-36 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
-            <div className="flex justify-between items-start">
-              <span className="text-xxs font-black tracking-widest text-indigo-300 uppercase">SeatSync Premium Gate</span>
-              <div className="w-9 h-6 bg-white/10 rounded-md backdrop-blur-sm" />
-            </div>
-            <div className="space-y-4">
-              <div className="text-lg font-mono tracking-widest text-white font-semibold">
-                {cardNumber || '•••• •••• •••• ••••'}
-              </div>
-              <div className="flex justify-between text-xxs font-bold uppercase text-gray-400 tracking-wider">
-                <div>
-                  <span className="block text-gray-500">Holder</span>
-                  <span className="text-white mt-0.5 block">{window.localStorage.getItem('user_name') || 'SeatSync Customer'}</span>
-                </div>
-                <div>
-                  <span className="block text-gray-500">CVV</span>
-                  <span className="text-white mt-0.5 block">{cvv || '•••'}</span>
-                </div>
-              </div>
-            </div>
-          </div>
+          <p className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4 text-sm text-gray-300">
+            This checkout simulates a payment and confirms your reservation. No card details are needed.
+          </p>
 
-          {/* Payment form mocks */}
-          <form onSubmit={(e) => e.preventDefault()} className="space-y-5">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Card Number</label>
-                <input
-                  type="text"
-                  value={cardNumber}
-                  onChange={(e) => setCardNumber(e.target.value)}
-                  className="w-full bg-slate-950 border border-white/10 rounded-xl py-3 px-4 text-white font-mono text-sm focus:outline-none focus:border-emerald-400"
-                  placeholder="Enter card number"
-                />
-              </div>
-              <div>
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Security Code</label>
-                <input
-                  type="text"
-                  value={cvv}
-                  onChange={(e) => setCvv(e.target.value)}
-                  className="w-full bg-slate-950 border border-white/10 rounded-xl py-3 px-4 text-white font-mono text-sm focus:outline-none focus:border-emerald-400"
-                  placeholder="CVV"
-                  maxLength={4}
-                />
-              </div>
-            </div>
+          {canAct && timeLeft <= 0 && (
+            <p className="text-sm text-amber-300" role="status">
+              Your seat hold has expired. Return to the event to select your seats again.
+              {' '}<Link to={`/events/${bookings[0].eventId}`} className="underline">Open event</Link>
+            </p>
+          )}
 
-            {/* Idempotence settings widget */}
-            <div className="bg-blue-500/5 border border-blue-500/10 rounded-2xl p-5 flex items-start gap-4 shadow-sm">
-              <ShieldCheck className="h-6 w-6 text-blue-400 shrink-0 mt-0.5" />
-              <div className="space-y-2">
-                <h4 className="text-xs font-extrabold uppercase tracking-wide text-blue-300">Double Charge Protection Enabled</h4>
-                <p className="text-xxs text-gray-400 leading-relaxed">
-                  We secure these transactions using unique idempotency keys per seat. Toggle the simulator below to test parallel duplicate booking processing.
-                </p>
-                <label className="flex items-center gap-2.5 text-xs font-bold text-white mt-4 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={simulateDuplicate}
-                    onChange={(e) => setSimulateDuplicate(e.target.checked)}
-                    className="rounded border-white/10 text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-4.5 w-4.5"
-                  />
-                  Simulate Duplicate requests (Test Idempotency)
-                </label>
-              </div>
-            </div>
-
+          <div className="space-y-4">
             <button
               type="button"
               onClick={handlePayment}
-              disabled={paying || timeLeft <= 0}
+              disabled={!canAct || !hasQuote || timeLeft <= 0}
               className="glow-btn w-full bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black py-4 rounded-xl text-xs uppercase tracking-widest cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed border border-emerald-400/20"
             >
-              {paying ? 'Authorizing Payment Gateway...' : `Pay and Confirm ${bookings.length} ${bookings.length === 1 ? 'Booking' : 'Bookings'}`}
+              {action === 'pay' ? 'Confirming…' : 'Confirm demo booking'}
             </button>
 
             <button
               type="button"
               onClick={handleCancelReservation}
-              disabled={paying}
+              disabled={!canAct}
               className="w-full bg-transparent hover:bg-white/5 text-rose-400 border border-rose-500/30 hover:border-rose-500/50 font-bold py-3.5 rounded-xl text-xs uppercase tracking-widest cursor-pointer mt-2 transition-all duration-200"
             >
-              Cancel Reservation & Go Back
+              {action === 'cancel' ? 'Cancelling…' : 'Cancel reservation'}
             </button>
-          </form>
+          </div>
         </div>
 
         {/* Order Details & Hold Timer Sidebox */}
         <div className="lg:col-span-5 space-y-8">
           
           {/* Reservation Hold Countdown widget */}
-          {timeLeft > 0 && (
+          {timeLeft > 0 && bookings.every(booking => booking.status === 'PENDING') && (
             <div className="glass-panel p-6 rounded-3xl border border-white/5 shadow-xl space-y-4">
               <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-amber-300">
                 <div className="flex items-center gap-2">
                   <Clock className="h-4.5 w-4.5 animate-pulse" />
-                  <span>SEAT LOCK EXPIRES IN</span>
+                  <span>Hold expires in</span>
                 </div>
                 <span className="text-lg font-black font-mono tracking-widest">{formatTime(timeLeft)}</span>
               </div>
@@ -316,9 +267,6 @@ export const Checkout: React.FC = () => {
                   style={{ width: `${getTimerPercentage()}%` }}
                 />
               </div>
-              <p className="text-xxs text-gray-500 leading-normal">
-                These seats are reserved for you. If payment details are not authorized before the lock bar depletes, holds will release back to event availability.
-              </p>
             </div>
           )}
 
@@ -335,24 +283,20 @@ export const Checkout: React.FC = () => {
               <div className="flex justify-between">
                 <span className="text-gray-500">Reserved seats</span>
                 <span className="text-emerald-400 font-black truncate max-w-[220px]">
-                  {seatNumbers.map(n => `Seat ${n}`).join(', ')}
+                  {seats.map(seat => `Seat ${seat.seatNumber}`).join(', ')}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Transaction IDs</span>
+                <span className="text-gray-500">Reservation reference</span>
                 <span className="text-white font-mono font-bold truncate max-w-[220px]">
-                  {bookings.map(b => `#SNC-00${b.id}`).join(', ')}
-                </span>
-              </div>
-              <div className="flex justify-between items-start">
-                <span className="text-gray-500">Idempotency Base</span>
-                <span className="text-gray-500 font-mono text-xxs text-right truncate max-w-[180px]">
-                  {idempotencyKey}
+                  {reservationId === null ? 'Unavailable' : `#SNC-00${reservationId}`}
                 </span>
               </div>
               <div className="border-t border-white/5 pt-4 flex justify-between items-center text-sm font-extrabold text-white">
-                <span className="uppercase tracking-wider">Total Charge</span>
-                <span className="text-xl font-black text-emerald-400">${price.toFixed(2)}</span>
+                <span className="uppercase tracking-wider">Demo total</span>
+                <span className="text-xl font-black text-emerald-400">
+                  {hasQuote ? formatUsdMinor(totalMinor) : 'Unavailable'}
+                </span>
               </div>
             </div>
           </div>

@@ -40,16 +40,18 @@ public class JwtTokenProvider {
     }
 
     public String generateToken(String username, Map<String, Object> extraClaims) {
-        return buildToken(extraClaims, username, jwtExpiration);
+        return buildToken(extraClaims, username, jwtExpiration, "access");
     }
 
     public String generateRefreshToken(String username) {
-        return buildToken(new HashMap<>(), username, refreshExpiration);
+        return buildToken(new HashMap<>(), username, refreshExpiration, "refresh");
     }
 
-    private String buildToken(Map<String, Object> extraClaims, String username, long expiration) {
+    private String buildToken(Map<String, Object> extraClaims, String username, long expiration, String purpose) {
         return Jwts.builder()
                 .claims(extraClaims)
+                .issuer("seatsync-user-service")
+                .claim("token_use", purpose)
                 .subject(username)
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + expiration))
@@ -58,21 +60,18 @@ public class JwtTokenProvider {
     }
 
     public boolean isTokenValid(String token, String username) {
-        final String extractedUsername = extractUsername(token);
-        return (extractedUsername.equals(username)) && !isTokenExpired(token);
+        Claims claims = extractAllClaims(token);
+        return username.equals(claims.getSubject()) && claims.getExpiration() != null
+                && "access".equals(claims.get("token_use"));
     }
 
-    public boolean validateToken(String token) {
+    public boolean isRefreshTokenValid(String token) {
         try {
-            Jwts.parser().verifyWith(getSigningKey()).build().parseSignedClaims(token);
-            return !isTokenExpired(token);
+            Claims claims = extractAllClaims(token);
+            return claims.getExpiration() != null && "refresh".equals(claims.get("token_use"));
         } catch (Exception e) {
             return false;
         }
-    }
-
-    private boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(new Date());
     }
 
     public Date extractExpiration(String token) {
@@ -91,6 +90,7 @@ public class JwtTokenProvider {
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
                 .verifyWith(getSigningKey())
+                .requireIssuer("seatsync-user-service")
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();

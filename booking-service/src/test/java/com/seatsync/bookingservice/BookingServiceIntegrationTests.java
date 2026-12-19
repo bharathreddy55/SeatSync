@@ -47,6 +47,13 @@ public class BookingServiceIntegrationTests {
 
     @DynamicPropertySource
     public static void configureProperties(DynamicPropertyRegistry registry) {
+        byte[] signingKey = new byte[32];
+        byte[] inventoryKey = new byte[32];
+        var random = new java.security.SecureRandom();
+        random.nextBytes(signingKey);
+        random.nextBytes(inventoryKey);
+        registry.add("JWT_SECRET", () -> java.util.Base64.getEncoder().encodeToString(signingKey));
+        registry.add("INVENTORY_SIGNING_KEY", () -> java.util.Base64.getEncoder().encodeToString(inventoryKey));
         // Only inject container connection strings if Docker is running
         if (checkDocker()) {
             registry.add("spring.datasource.url", () -> postgres.getJdbcUrl());

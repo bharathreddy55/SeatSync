@@ -72,7 +72,6 @@ public class UserServiceTests {
         request.setName("John Doe");
         request.setEmail("john@example.com");
         request.setPassword("password123");
-        request.setRole("USER");
 
         User savedUser = User.builder()
                 .id(1L)

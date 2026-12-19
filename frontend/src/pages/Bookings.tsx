@@ -1,17 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api';
+import { formatUsdMinor } from '../money';
 import { useAuth } from '../context/AuthContext';
 import { Ticket, Calendar, ShieldCheck, Clock, MapPin, AlertCircle, ChevronRight } from 'lucide-react';
 
 interface Booking {
   id: number;
+  reservationId: number | null;
   userId: number;
   eventId: number;
   seatId: number;
   paymentId: number | null;
   status: string;
   bookingTime: string;
+  priceMinor: number | null;
+  currency: string | null;
 }
 
 export const Bookings: React.FC = () => {
@@ -21,6 +25,14 @@ export const Bookings: React.FC = () => {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [showSuccessBanner, setShowSuccessBanner] = useState(false);
+  const hasPaymentPending = bookings.some(booking => booking.status === 'PAYMENT_PENDING');
+  const reservations = new Map<number, Booking[]>();
+  for (const booking of bookings) {
+    const id = booking.reservationId ?? booking.id;
+    const group = reservations.get(id) ?? [];
+    group.push(booking);
+    reservations.set(id, group);
+  }
 
   const [eventCache, setEventCache] = useState<Record<number, any>>({});
   const [seatCache, setSeatCache] = useState<Record<number, any>>({});
@@ -33,11 +45,32 @@ export const Bookings: React.FC = () => {
     fetchBookings();
   }, [user]);
 
+  useEffect(() => {
+    if (!user || !hasPaymentPending) return;
+    const controller = new AbortController();
+    let timer: number;
+    const refresh = async () => {
+      try {
+        const response = await api.get<Booking[]>('/api/bookings/me', { signal: controller.signal });
+        if (!controller.signal.aborted) setBookings(response.data);
+      } catch {
+        // The next refresh can recover from a temporary network failure.
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(refresh, 5000);
+      }
+    };
+    timer = window.setTimeout(refresh, 5000);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [user, hasPaymentPending]);
+
   const fetchBookings = async () => {
     if (!user) return;
     setLoading(true);
     try {
-      const response = await api.get(`/api/bookings/user/${user.id}`);
+      const response = await api.get('/api/bookings/me');
       const list = response.data;
       setBookings(list);
 
@@ -83,7 +116,7 @@ export const Bookings: React.FC = () => {
           <Ticket className="h-8 w-8 text-emerald-400 rotate-45" /> My Ticket Wallet
         </h1>
         <span className="text-xs font-bold bg-white/5 border border-white/5 px-4 py-2 rounded-full text-gray-400">
-          {bookings.length} Tickets Total
+          {reservations.size} {reservations.size === 1 ? 'Reservation' : 'Reservations'}
         </span>
       </div>
 
@@ -91,12 +124,18 @@ export const Bookings: React.FC = () => {
         <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 p-5 rounded-2xl mb-10 flex items-start gap-4 shadow-xl glow-border">
           <ShieldCheck className="h-6.5 w-6.5 shrink-0 mt-0.5 text-emerald-400" />
           <div className="space-y-1">
-            <h3 className="font-extrabold text-base text-white">Payment Authorized!</h3>
+            <h3 className="font-extrabold text-base text-white">Demo booking confirmed</h3>
             <p className="text-xs text-gray-400 leading-relaxed">
-              Your tickets are fully booked. Confirmation receipt emails and SMS notifications are being published asynchronously via Kafka brokers.
+              Your confirmed tickets are listed below.
             </p>
           </div>
         </div>
+      )}
+
+      {hasPaymentPending && (
+        <p role="status" className="mb-6 rounded-xl border border-amber-400/20 bg-amber-500/5 p-4 text-sm text-amber-300">
+          A payment is being confirmed. This page will update when its status changes.
+        </p>
       )}
 
       {bookings.length === 0 ? (
@@ -113,22 +152,27 @@ export const Bookings: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-8">
-          {bookings.map((booking) => {
+          {Array.from(reservations, ([reservationId, seats]) => {
+            const booking = seats.find(seat => seat.id === reservationId) ?? seats[0];
             const eventInfo = eventCache[booking.eventId];
-            const seatInfo = seatCache[booking.seatId];
+            const seatNames = seats.map(seat => seatCache[seat.seatId]?.seatNumber || `#${seat.seatId}`);
+            const total = seats.every(seat => seat.priceMinor != null && seat.currency === 'USD')
+              ? seats.reduce((sum, seat) => sum + (seat.priceMinor ?? 0), 0)
+              : null;
             
             const isConfirmed = booking.status === 'CONFIRMED';
             const isPending = booking.status === 'PENDING';
+            const isProcessing = booking.status === 'PAYMENT_PENDING';
 
             return (
               <div
-                key={booking.id}
+                key={reservationId}
                 className="glass-panel rounded-3xl overflow-hidden flex flex-col md:flex-row shadow-2xl border border-white/5 relative group glow-border"
               >
                 {/* Visual side highlights */}
                 <div 
                   className="w-full md:w-3.5 h-3.5 md:h-auto" 
-                  style={{ backgroundColor: isConfirmed ? '#10b981' : isPending ? '#f59e0b' : '#ef4444' }}
+                  style={{ backgroundColor: isConfirmed ? '#10b981' : isPending || isProcessing ? '#f59e0b' : '#ef4444' }}
                 />
 
                 {/* Ticket Details Main section */}
@@ -142,13 +186,13 @@ export const Bookings: React.FC = () => {
                       <span 
                         className={`text-xxs font-extrabold px-3 py-1 rounded-full uppercase tracking-widest ${
                           isConfirmed ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-400/20' : 
-                          isPending ? 'bg-amber-500/10 text-amber-300 border border-amber-400/20' : 
+                          isPending || isProcessing ? 'bg-amber-500/10 text-amber-300 border border-amber-400/20' :
                           'bg-rose-500/10 text-rose-300 border border-rose-400/20'
                         }`}
                       >
-                        {booking.status}
+                        {isProcessing ? 'Confirming payment' : booking.status}
                       </span>
-                      <span className="text-xxs text-gray-500 font-mono tracking-wider">REF ID: #SNC-00{booking.id}</span>
+                      <span className="text-xxs text-gray-500 font-mono tracking-wider">REF ID: #SNC-00{reservationId}</span>
                     </div>
 
                     <div>
@@ -156,7 +200,8 @@ export const Bookings: React.FC = () => {
                         {eventInfo?.title || `Live Showcase Event`}
                       </h3>
                       <p className="text-emerald-400 font-black text-sm mt-1 uppercase tracking-wider">
-                        Seat {seatInfo?.seatNumber || `SeatHold`} &bull; ${seatInfo?.price?.toFixed(2) || '100.00'}
+                        {seats.length === 1 ? 'Seat' : 'Seats'} {seatNames.join(', ')}
+                        {total != null && ` • ${formatUsdMinor(total)}`}
                       </p>
                     </div>
                   </div>
@@ -191,7 +236,7 @@ export const Bookings: React.FC = () => {
 
                   {isPending ? (
                     <button
-                      onClick={() => navigate(`/checkout/${booking.id}`)}
+                      onClick={() => navigate(`/checkout/${reservationId}`)}
                       className="glow-btn bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-6 py-3 rounded-xl text-xs uppercase tracking-wider shadow-lg hover:shadow-amber-500/10 transition-all cursor-pointer flex items-center gap-1.5 border border-amber-400/20"
                     >
                       Process hold <ChevronRight className="h-4 w-4" />

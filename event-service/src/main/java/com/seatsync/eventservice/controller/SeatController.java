@@ -6,6 +6,7 @@ import com.seatsync.eventservice.service.SeatService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import java.time.Instant;
 
 @RestController
 @RequestMapping("/api/seats")
@@ -18,20 +19,21 @@ public class SeatController {
     }
 
     @GetMapping("/event/{eventId}")
-    public ResponseEntity<List<Seat>> getSeatsByEventId(@PathVariable("eventId") Long eventId) {
-        return ResponseEntity.ok(seatService.getSeatsByEventId(eventId));
+    public ResponseEntity<List<SeatView>> getSeatsByEventId(@PathVariable("eventId") Long eventId) {
+        Instant now = Instant.now();
+        return ResponseEntity.ok(seatService.getSeatsByEventId(eventId).stream()
+                .map(seat -> SeatView.from(seat, now)).toList());
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Seat> getSeatById(@PathVariable("id") Long id) {
-        return ResponseEntity.ok(seatService.getSeatById(id));
+    public ResponseEntity<SeatView> getSeatById(@PathVariable("id") Long id) {
+        return ResponseEntity.ok(SeatView.from(seatService.getSeatById(id), Instant.now()));
     }
 
-    @PutMapping("/{id}/status")
-    public ResponseEntity<Seat> updateSeatStatus(
-            @PathVariable("id") Long id,
-            @RequestParam("status") SeatStatus status
-    ) {
-        return ResponseEntity.ok(seatService.updateSeatStatus(id, status));
+    public record SeatView(Long id, Long eventId, String seatNumber, Double price, SeatStatus status, Long version) {
+        static SeatView from(Seat seat, Instant now) {
+            return new SeatView(seat.getId(), seat.getEventId(), seat.getSeatNumber(), seat.getPrice(),
+                    SeatService.currentStatus(seat, now), seat.getVersion());
+        }
     }
 }

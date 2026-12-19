@@ -110,6 +110,7 @@ services:
       - redis
       - kafka
     environment:
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       DB_HOST: postgres-db
       DB_PORT: 5432
       DB_NAME: seatsync_user_db
@@ -135,6 +136,8 @@ services:
       - redis
       - discovery-server
     environment:
+      INVENTORY_SIGNING_KEY: "${INVENTORY_SIGNING_KEY:?Set INVENTORY_SIGNING_KEY to a separate base64 key}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       DB_HOST: postgres-db
       DB_PORT: 5432
       DB_NAME: seatsync_event_db
@@ -160,6 +163,8 @@ services:
       - kafka
       - discovery-server
     environment:
+      INVENTORY_SIGNING_KEY: "${INVENTORY_SIGNING_KEY:?Set INVENTORY_SIGNING_KEY to a separate base64 key}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       DB_HOST: postgres-db
       DB_PORT: 5432
       DB_NAME: seatsync_booking_db
