@@ -4,6 +4,7 @@ import com.seatsync.eventservice.dto.VenueRequest;
 import com.seatsync.eventservice.model.Venue;
 import com.seatsync.eventservice.security.EventAccess;
 import com.seatsync.eventservice.service.VenueService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -22,7 +23,7 @@ public class VenueController {
     }
 
     @PostMapping
-    public ResponseEntity<Venue> createVenue(@RequestBody VenueRequest request,
+    public ResponseEntity<Venue> createVenue(@Valid @RequestBody VenueRequest request,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         access.requireOrganizer(authorization);
         return ResponseEntity.ok(venueService.createVenue(request));

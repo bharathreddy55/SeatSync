@@ -3,7 +3,9 @@ package com.seatsync.eventservice.service;
 import com.seatsync.eventservice.dto.VenueRequest;
 import com.seatsync.eventservice.model.Venue;
 import com.seatsync.eventservice.repository.VenueRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 
 @Service
@@ -17,8 +19,8 @@ public class VenueService {
 
     public Venue createVenue(VenueRequest request) {
         Venue venue = Venue.builder()
-                .name(request.getName())
-                .location(request.getLocation())
+                .name(request.getName().strip())
+                .location(request.getLocation().strip())
                 .capacity(request.getCapacity())
                 .build();
         return venueRepository.save(venue);
@@ -30,6 +32,6 @@ public class VenueService {
 
     public Venue getVenueById(Long id) {
         return venueRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Venue not found with ID: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Venue not found."));
     }
 }

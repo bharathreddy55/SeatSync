@@ -4,6 +4,8 @@ import com.seatsync.eventservice.model.Seat;
 import com.seatsync.eventservice.model.SeatStatus;
 import com.seatsync.eventservice.model.Event;
 import com.seatsync.eventservice.model.Venue;
+import com.seatsync.eventservice.dto.EventRequest;
+import com.seatsync.eventservice.exception.RequestFieldException;
 import com.seatsync.eventservice.repository.EventRepository;
 import com.seatsync.eventservice.repository.SeatRepository;
 import com.seatsync.eventservice.repository.VenueRepository;
@@ -28,6 +30,8 @@ import java.util.List;
 import java.util.UUID;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.math.BigDecimal;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -120,6 +124,59 @@ class SeatReservationIntegrationTests {
                 inventory.updateReservation(List.of(free), eventId, UUID.randomUUID(), SeatStatus.HELD));
         assertEquals(HttpStatus.CONFLICT, closed.getStatusCode());
         assertEquals(SeatStatus.AVAILABLE, inventory.getSeatById(free).getStatus());
+    }
+
+    @Test
+    void rejectsInvalidSchedulesAndLayoutsWithoutCreatingInventory() {
+        EventRequest request = newEventRequest();
+
+        request.setDate(LocalDate.now(ZoneOffset.UTC).minusDays(1));
+        assertEquals("date", assertThrows(RequestFieldException.class, () -> events.createEvent(request)).getField());
+        request.setDate(LocalDate.now(ZoneOffset.UTC).plusDays(1));
+        request.setPrice(new BigDecimal("17.999"));
+        assertEquals("price", assertThrows(RequestFieldException.class, () -> events.createEvent(request)).getField());
+        request.setPrice(new BigDecimal("17.99"));
+
+        request.setVenueId(Long.MAX_VALUE);
+        assertEquals("venueId", assertThrows(RequestFieldException.class, () -> events.createEvent(request)).getField());
+        request.setVenueId(events.getEventById(eventId).getVenue().getId());
+
+        request.setRows(100);
+        request.setCols(200);
+        var overLimit = assertThrows(RequestFieldException.class, () -> events.createEvent(request));
+        assertTrue(overLimit.getReason().contains("10,000"));
+        request.setRows(6);
+        request.setCols(7);
+        var overCapacity = assertThrows(RequestFieldException.class, () -> events.createEvent(request));
+        assertTrue(overCapacity.getReason().contains("capacity of 40"));
+        assertEquals(1, eventRepository.count());
+        assertEquals(0, seats.count());
+    }
+
+    @Test
+    void acceptsExactlyVenueCapacityAndLabelsRowsBeyondZ() {
+        EventRequest request = newEventRequest();
+        request.setRows(40);
+        request.setCols(1);
+
+        var event = events.createEvent(request);
+        var createdSeats = inventory.getSeatsByEventId(event.getId());
+        assertEquals("Upcoming show", event.getTitle());
+        assertEquals(40, createdSeats.size());
+        assertTrue(createdSeats.stream().anyMatch(seat -> "AA1".equals(seat.getSeatNumber())));
+        assertTrue(createdSeats.stream().allMatch(seat -> Long.valueOf(1799).equals(seat.getPriceMinor())));
+    }
+
+    private EventRequest newEventRequest() {
+        EventRequest request = new EventRequest();
+        request.setTitle("  Upcoming show  ");
+        request.setVenueId(events.getEventById(eventId).getVenue().getId());
+        request.setDate(LocalDate.now(ZoneOffset.UTC).plusDays(1));
+        request.setTime(LocalTime.NOON);
+        request.setPrice(new BigDecimal("17.99"));
+        request.setRows(2);
+        request.setCols(2);
+        return request;
     }
 
     @Test

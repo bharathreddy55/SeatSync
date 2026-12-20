@@ -267,7 +267,7 @@ export const Events: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-3 text-gray-300 text-xs font-semibold">
                     <Clock className="h-4.5 w-4.5 text-emerald-400 shrink-0" />
-                    <span>{event.time}</span>
+                    <span>{event.time} UTC</span>
                   </div>
                   <div className="flex items-center gap-3 text-gray-300 text-xs font-semibold">
                     <MapPin className="h-4.5 w-4.5 text-emerald-400 shrink-0" />

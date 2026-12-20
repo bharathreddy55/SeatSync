@@ -152,6 +152,8 @@ Compose starts PostgreSQL, Redis, Kafka, Zookeeper, and the six microservices. T
 
 Registration creates customer accounts. Provision organizers through a trusted database operator workflow and review organizer assignments created by earlier versions. Only organizers can create venues or create and retire events. Retired events disappear from listings and search, stop accepting reservations, and remain readable by ID for existing tickets. Retirement waits for any active seat holds to complete or expire. Seat status changes go directly from the booking service to the event service.
 
+Venue creation requires a name, location, and positive whole-number capacity. Schedule new events using UTC date and time. Each event must use an existing venue and a layout of at most 100 rows, 200 columns, and 10,000 seats within its venue's capacity. Seat prices are positive USD amounts in whole cents. Requests that omit the price use the existing $100 default.
+
 For Kubernetes, provision the separately managed Secrets `seatsync-jwt` with key `JWT_SECRET` and `seatsync-inventory-signing` with key `INVENTORY_SIGNING_KEY`.
 
 ### Step 3: Start the React Frontend

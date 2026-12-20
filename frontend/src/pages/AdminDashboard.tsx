@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isAxiosError } from 'axios';
 import api, { getErrorMessage } from '../api';
 import { 
   LayoutDashboard, PlusCircle, Building, Calendar, DollarSign, 
@@ -45,6 +46,20 @@ interface Seat {
   status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'CANCELLED';
 }
 
+type FieldErrors = Record<string, string>;
+
+function fieldErrors(error: unknown): FieldErrors {
+  return isAxiosError<{ fields?: FieldErrors }>(error) ? error.response?.data?.fields ?? {} : {};
+}
+
+function fieldAttributes(id: string, message?: string) {
+  return { id, 'aria-invalid': Boolean(message), 'aria-describedby': message ? `${id}-error` : undefined };
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  return message ? <p id={`${id}-error`} className="mt-1 text-xs text-rose-300">{message}</p> : null;
+}
+
 export const AdminDashboard: React.FC = () => {
   const [venues, setVenues] = useState<Venue[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
@@ -53,9 +68,10 @@ export const AdminDashboard: React.FC = () => {
   // Venue Form
   const [vName, setVName] = useState('');
   const [vLocation, setVLocation] = useState('');
-  const [vCapacity, setVCapacity] = useState<number>(100);
+  const [vCapacity, setVCapacity] = useState('100');
   const [vSuccess, setVSuccess] = useState('');
   const [vError, setVError] = useState('');
+  const [vFields, setVFields] = useState<FieldErrors>({});
 
   // Event Form
   const [eTitle, setETitle] = useState('');
@@ -64,10 +80,11 @@ export const AdminDashboard: React.FC = () => {
   const [eTime, setETime] = useState('');
   const [eDesc, setEDesc] = useState('');
   const [ePrice, setEPrice] = useState('120.00');
-  const [eRows, setERows] = useState<number>(5);
-  const [eCols, setECols] = useState<number>(10);
+  const [eRows, setERows] = useState('5');
+  const [eCols, setECols] = useState('10');
   const [eSuccess, setESuccess] = useState('');
   const [eError, setEError] = useState('');
+  const [eFields, setEFields] = useState<FieldErrors>({});
 
   // Monitoring State
   const [selectedEventId, setSelectedEventId] = useState<string>('');
@@ -152,18 +169,20 @@ export const AdminDashboard: React.FC = () => {
     e.preventDefault();
     setVSuccess('');
     setVError('');
+    setVFields({});
     try {
       const response = await api.post('/api/venues', {
-        name: vName,
-        location: vLocation,
-        capacity: vCapacity
+        name: vName.trim(),
+        location: vLocation.trim(),
+        capacity: Number(vCapacity)
       });
       setVSuccess(`Venue '${response.data.name}' configured successfully!`);
       setVName('');
       setVLocation('');
       fetchVenues();
-    } catch (err: any) {
-      setVError(err.response?.data?.message || 'Failed to create venue.');
+    } catch (err) {
+      setVFields(fieldErrors(err));
+      setVError(getErrorMessage(err, 'Failed to create venue.'));
     }
   };
 
@@ -171,16 +190,17 @@ export const AdminDashboard: React.FC = () => {
     e.preventDefault();
     setESuccess('');
     setEError('');
+    setEFields({});
     try {
       const response = await api.post('/api/events', {
-        title: eTitle,
-        venueId: parseInt(eVenueId),
+        title: eTitle.trim(),
+        venueId: Number(eVenueId),
         date: eDate,
         time: eTime,
-        description: eDesc,
+        description: eDesc.trim(),
         price: Number(ePrice),
-        rows: eRows,
-        cols: eCols
+        rows: Number(eRows),
+        cols: Number(eCols)
       });
       setESuccess(`Event '${response.data.title}' and seat layouts published successfully!`);
       setETitle('');
@@ -188,7 +208,8 @@ export const AdminDashboard: React.FC = () => {
       setEDate('');
       setETime('');
       fetchEventsAndBookings();
-    } catch (err: any) {
+    } catch (err) {
+      setEFields(fieldErrors(err));
       setEError(getErrorMessage(err, 'Failed to create event.'));
     }
   };
@@ -286,7 +307,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
           {vError && (
-            <div className="bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-bold p-4 rounded-xl flex items-center gap-2 shadow-inner">
+            <div role="alert" className="bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-bold p-4 rounded-xl flex items-center gap-2 shadow-inner">
               <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
               {vError}
             </div>
@@ -294,37 +315,47 @@ export const AdminDashboard: React.FC = () => {
 
           <form onSubmit={handleCreateVenue} className="space-y-5">
             <div>
-              <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Venue Name</label>
+              <label htmlFor="venue-name" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Venue Name</label>
               <input
+                {...fieldAttributes('venue-name', vFields.name)}
                 type="text"
                 required
+                maxLength={255}
                 value={vName}
                 onChange={(e) => setVName(e.target.value)}
                 placeholder="Royal Albert Hall"
                 className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold transition-all"
               />
+              <FieldError id="venue-name" message={vFields.name} />
             </div>
             <div>
-              <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Location</label>
+              <label htmlFor="venue-location" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Location</label>
               <input
+                {...fieldAttributes('venue-location', vFields.location)}
                 type="text"
                 required
+                maxLength={255}
                 value={vLocation}
                 onChange={(e) => setVLocation(e.target.value)}
                 placeholder="London, UK"
                 className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold transition-all"
               />
+              <FieldError id="venue-location" message={vFields.location} />
             </div>
             <div>
-              <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Total Capacity</label>
+              <label htmlFor="venue-capacity" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Total Capacity</label>
               <input
+                {...fieldAttributes('venue-capacity', vFields.capacity)}
                 type="number"
                 required
                 value={vCapacity}
-                onChange={(e) => setVCapacity(parseInt(e.target.value))}
+                onChange={(e) => setVCapacity(e.target.value)}
                 min={1}
+                max={2147483647}
+                step={1}
                 className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold transition-all"
               />
+              <FieldError id="venue-capacity" message={vFields.capacity} />
             </div>
             <button
               type="submit"
@@ -348,7 +379,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
           {eError && (
-            <div className="bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-bold p-4 rounded-xl flex items-center gap-2 shadow-inner">
+            <div role="alert" className="bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-bold p-4 rounded-xl flex items-center gap-2 shadow-inner">
               <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
               {eError}
             </div>
@@ -357,25 +388,29 @@ export const AdminDashboard: React.FC = () => {
           <form onSubmit={handleCreateEvent} className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="col-span-2">
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Event Title</label>
+                <label htmlFor="event-title" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Event Title</label>
                 <input
+                  {...fieldAttributes('event-title', eFields.title)}
                   type="text"
                   required
+                  maxLength={255}
                   value={eTitle}
                   onChange={(e) => setETitle(e.target.value)}
                   placeholder="Rock Concert Live"
                   className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold transition-all"
                 />
+                <FieldError id="event-title" message={eFields.title} />
               </div>
 
               <div className="col-span-2">
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Assign Venue</label>
+                <label htmlFor="event-venue" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Assign Venue</label>
                 {venues.length === 0 ? (
                   <p className="text-rose-400 text-xxs font-bold uppercase tracking-wider mt-1.5 flex items-center gap-1">
                     <AlertCircle className="h-4 w-4" /> Please configure a venue first.
                   </p>
                 ) : (
                   <select
+                    {...fieldAttributes('event-venue', eFields.venueId)}
                     value={eVenueId}
                     onChange={(e) => setEVenueId(e.target.value)}
                     className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold"
@@ -385,45 +420,56 @@ export const AdminDashboard: React.FC = () => {
                     ))}
                   </select>
                 )}
+                <FieldError id="event-venue" message={eFields.venueId} />
               </div>
 
               <div>
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Date</label>
+                <label htmlFor="event-date" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Date (UTC)</label>
                 <input
+                  {...fieldAttributes('event-date', eFields.date)}
                   type="date"
                   required
+                  min={new Date().toISOString().slice(0, 10)}
+                  max="9999-12-31"
                   value={eDate}
                   onChange={(e) => setEDate(e.target.value)}
                   className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold"
                 />
+                <FieldError id="event-date" message={eFields.date} />
               </div>
               <div>
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Time</label>
+                <label htmlFor="event-time" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Start time (UTC)</label>
                 <input
+                  {...fieldAttributes('event-time', eFields.time)}
                   type="time"
                   required
                   value={eTime}
                   onChange={(e) => setETime(e.target.value)}
                   className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold"
                 />
+                <FieldError id="event-time" message={eFields.time} />
               </div>
 
               <div className="col-span-2">
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Description</label>
+                <label htmlFor="event-description" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2">Description</label>
                 <textarea
+                  {...fieldAttributes('event-description', eFields.description)}
+                  maxLength={1000}
                   value={eDesc}
                   onChange={(e) => setEDesc(e.target.value)}
                   placeholder="Join us for an exclusive live showcase..."
                   rows={2}
                   className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold transition-all"
                 />
+                <FieldError id="event-description" message={eFields.description} />
               </div>
 
               <div>
-                <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2 flex items-center gap-1">
+                <label htmlFor="event-price" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2 flex items-center gap-1">
                   <DollarSign className="h-3.5 w-3.5 text-emerald-400" /> Ticket Price (USD)
                 </label>
                 <input
+                  {...fieldAttributes('event-price', eFields.price)}
                   type="number"
                   required
                   value={ePrice}
@@ -433,35 +479,42 @@ export const AdminDashboard: React.FC = () => {
                   step={0.01}
                   className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-4 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold"
                 />
+                <FieldError id="event-price" message={eFields.price} />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-gray-400 text-[9px] font-bold uppercase tracking-wider mb-2 flex items-center gap-0.5">
+                  <label htmlFor="event-rows" className="block text-gray-400 text-[9px] font-bold uppercase tracking-wider mb-2 flex items-center gap-0.5">
                     <TableProperties className="h-3 w-3 text-amber-500" /> Rows
                   </label>
                   <input
+                    {...fieldAttributes('event-rows', eFields.rows)}
                     type="number"
                     required
                     value={eRows}
-                    onChange={(e) => setERows(parseInt(e.target.value))}
+                    onChange={(e) => setERows(e.target.value)}
                     min={1}
-                    max={15}
+                    max={100}
+                    step={1}
                     className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-3 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold"
                   />
+                  <FieldError id="event-rows" message={eFields.rows} />
                 </div>
                 <div>
-                  <label className="block text-gray-400 text-[9px] font-bold uppercase tracking-wider mb-2 flex items-center gap-0.5">
+                  <label htmlFor="event-columns" className="block text-gray-400 text-[9px] font-bold uppercase tracking-wider mb-2 flex items-center gap-0.5">
                     <TableProperties className="h-3 w-3 text-amber-500" /> Columns
                   </label>
                   <input
+                    {...fieldAttributes('event-columns', eFields.cols)}
                     type="number"
                     required
                     value={eCols}
-                    onChange={(e) => setECols(parseInt(e.target.value))}
+                    onChange={(e) => setECols(e.target.value)}
                     min={1}
-                    max={15}
+                    max={200}
+                    step={1}
                     className="w-full bg-slate-950 border border-white/10 rounded-xl py-3.5 px-3 text-white focus:outline-none focus:border-emerald-400 text-sm font-semibold"
                   />
+                  <FieldError id="event-columns" message={eFields.cols} />
                 </div>
               </div>
             </div>

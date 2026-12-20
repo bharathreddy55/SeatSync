@@ -4,12 +4,11 @@ import com.seatsync.eventservice.dto.EventRequest;
 import com.seatsync.eventservice.model.Event;
 import com.seatsync.eventservice.security.EventAccess;
 import com.seatsync.eventservice.service.EventService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/events")
@@ -24,7 +23,7 @@ public class EventController {
     }
 
     @PostMapping
-    public ResponseEntity<Event> createEvent(@RequestBody EventRequest request,
+    public ResponseEntity<Event> createEvent(@Valid @RequestBody EventRequest request,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         access.requireOrganizer(authorization);
         return ResponseEntity.ok(eventService.createEvent(request));
@@ -53,9 +52,4 @@ public class EventController {
         return ResponseEntity.noContent().build();
     }
 
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Map<String, String>> showEventError(ResponseStatusException exception) {
-        String message = exception.getReason() == null ? "The event request could not be completed." : exception.getReason();
-        return ResponseEntity.status(exception.getStatusCode()).body(Map.of("error", message));
-    }
 }
