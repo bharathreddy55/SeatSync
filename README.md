@@ -156,6 +156,8 @@ Venue creation requires a name, location, and positive whole-number capacity. Sc
 
 Password reset requests return the same acceptance response for any valid email address. Links expire after 15 minutes. A successful reset changes the password and invalidates all outstanding links for that account in one database transaction. Links issued before this change must be requested again.
 
+Set `SEATSYNC_FRONTEND_URL` to the browser-facing frontend origin for each environment. Use the scheme, hostname, and optional port, such as `https://app.example.com`. The notification service appends `/reset-password`. Local Compose defaults to `http://localhost:5173`, and production Compose requires an explicit value in the shell or `.env`. For Kubernetes, provision a `seatsync-frontend` ConfigMap with a `SEATSYNC_FRONTEND_URL` entry in the notification service's namespace.
+
 For Kubernetes, provision the separately managed Secrets `seatsync-jwt` with key `JWT_SECRET` and `seatsync-inventory-signing` with key `INVENTORY_SIGNING_KEY`.
 
 ### Step 3: Start the React Frontend

@@ -264,6 +264,12 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8084
+          env:
+            - name: SEATSYNC_FRONTEND_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: seatsync-frontend
+                  key: SEATSYNC_FRONTEND_URL
           envFrom:
             - configMapRef:
                 name: seatsync-config

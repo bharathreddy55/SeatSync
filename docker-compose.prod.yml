@@ -150,6 +150,7 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       MAIL_HOST: maildev
       MAIL_PORT: 1025
+      SEATSYNC_FRONTEND_URL: "${SEATSYNC_FRONTEND_URL:?Set SEATSYNC_FRONTEND_URL to the public frontend origin}"
       JAVA_OPTS: "-XX:MaxRAMPercentage=75.0 -Xmx250m"
     networks:
       - seatsync-network-prod

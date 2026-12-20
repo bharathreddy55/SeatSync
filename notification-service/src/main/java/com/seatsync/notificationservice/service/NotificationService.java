@@ -18,9 +18,11 @@ public class NotificationService {
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
 
     private final JavaMailSender mailSender;
+    private final PasswordResetLinkFactory resetLinks;
 
-    public NotificationService(JavaMailSender mailSender) {
+    public NotificationService(JavaMailSender mailSender, PasswordResetLinkFactory resetLinks) {
         this.mailSender = mailSender;
+        this.resetLinks = resetLinks;
     }
 
     public void sendNotification(BookingNotificationEvent event) {
@@ -80,17 +82,13 @@ public class NotificationService {
     }
 
     public void sendPasswordResetEmail(PasswordResetEvent event) {
-        log.info("=========================================");
-        log.info("PREPARING PASSWORD RESET EMAIL");
-        log.info("To: {}", event.getEmail());
-        
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom("no-reply@seatsync.com");
             message.setTo(event.getEmail());
             message.setSubject("SeatSync Password Reset Request");
             
-            String resetUrl = "https://seat-sync-ecru.vercel.app/reset-password?token=" + event.getToken();
+            String resetUrl = resetLinks.forToken(event.getToken());
             
             String body = String.format(
                 "Dear %s,\n\n" +
@@ -107,10 +105,9 @@ public class NotificationService {
             message.setText(body);
             mailSender.send(message);
             
-            log.info("PASSWORD RESET EMAIL SENT SUCCESSFULLY");
+            log.info("Sent a password reset email");
         } catch (Exception e) {
-            log.error("FAILED to send password reset email to {}: {}", event.getEmail(), e.getMessage());
+            log.error("Could not send a password reset email: {}", e.getClass().getSimpleName());
         }
-        log.info("=========================================");
     }
 }

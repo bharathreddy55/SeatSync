@@ -195,6 +195,7 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       MAIL_HOST: maildev
       MAIL_PORT: 1025
+      SEATSYNC_FRONTEND_URL: "${SEATSYNC_FRONTEND_URL:-http://localhost:5173}"
     networks:
       - seatsync-network
 
