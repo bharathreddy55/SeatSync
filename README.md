@@ -154,6 +154,8 @@ Registration creates customer accounts. Provision organizers through a trusted d
 
 Venue creation requires a name, location, and positive whole-number capacity. Schedule new events using UTC date and time. Each event must use an existing venue and a layout of at most 100 rows, 200 columns, and 10,000 seats within its venue's capacity. Seat prices are positive USD amounts in whole cents. Requests that omit the price use the existing $100 default.
 
+Password reset requests return the same acceptance response for any valid email address. Links expire after 15 minutes. A successful reset changes the password and invalidates all outstanding links for that account in one database transaction. Links issued before this change must be requested again.
+
 For Kubernetes, provision the separately managed Secrets `seatsync-jwt` with key `JWT_SECRET` and `seatsync-inventory-signing` with key `INVENTORY_SIGNING_KEY`.
 
 ### Step 3: Start the React Frontend
@@ -175,7 +177,7 @@ Run the backend checks from the repository root:
 
 ```bash
 mvn -DexcludedGroups=integration verify
-mvn -pl booking-service,event-service -am -Dgroups=integration test
+mvn -pl booking-service,event-service,user-service -am -Dgroups=integration test
 ```
 
 The second command requires Docker to start temporary PostgreSQL containers. The inventory tests check that a rejected group leaves no partial hold and that overlapping reservations leave only one winning group. In `frontend`, run `npm ci`, `npm run lint`, and `npm run build`.

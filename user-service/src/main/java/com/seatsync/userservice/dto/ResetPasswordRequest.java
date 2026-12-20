@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Size;
 
 public class ResetPasswordRequest {
     @NotBlank(message = "Token is required")
+    @Size(max = 128, message = "This reset link is invalid or has expired. Request a new link.")
     private String token;
 
     @NotBlank(message = "New password is required")

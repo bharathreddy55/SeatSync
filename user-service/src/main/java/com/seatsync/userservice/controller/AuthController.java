@@ -7,6 +7,9 @@ import com.seatsync.userservice.dto.UserResponse;
 import com.seatsync.userservice.dto.ForgotPasswordRequest;
 import com.seatsync.userservice.dto.ResetPasswordRequest;
 import com.seatsync.userservice.service.UserService;
+import com.seatsync.userservice.service.PasswordResetService;
+import org.springframework.core.task.TaskRejectedException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -22,9 +25,11 @@ import java.util.List;
 public class AuthController {
 
     private final UserService userService;
+    private final PasswordResetService passwordReset;
 
-    public AuthController(UserService userService) {
+    public AuthController(UserService userService, PasswordResetService passwordReset) {
         this.userService = userService;
+        this.passwordReset = passwordReset;
     }
 
     @PostMapping("/register")
@@ -72,13 +77,17 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        userService.initiatePasswordReset(request.getEmail());
-        return ResponseEntity.ok().build();
+        try {
+            passwordReset.requestReset(request.getEmail());
+        } catch (TaskRejectedException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        return ResponseEntity.accepted().build();
     }
 
     @PostMapping("/reset-password")
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
-        userService.completePasswordReset(request.getToken(), request.getNewPassword());
+        passwordReset.resetPassword(request.getToken(), request.getNewPassword());
         return ResponseEntity.ok().build();
     }
 }

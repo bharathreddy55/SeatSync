@@ -15,10 +15,10 @@ export const ForgotPassword: React.FC = () => {
     setSuccess(false);
     setSubmitting(true);
     try {
-      await api.post('/api/auth/forgot-password', { email });
+      await api.post('/api/auth/forgot-password', { email: email.trim() });
       setSuccess(true);
-    } catch (err: any) {
-      setError(getErrorMessage(err, 'Failed to initiate password reset request. Please check the email.'));
+    } catch (err) {
+      setError(getErrorMessage(err, 'We couldn’t accept the reset request. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -46,13 +46,13 @@ export const ForgotPassword: React.FC = () => {
         )}
 
         {success ? (
-          <div className="text-center py-6">
+          <div role="status" className="text-center py-6">
             <div className="inline-flex items-center justify-center p-3 rounded-full bg-emerald-500/10 text-emerald-400 mb-4">
               <CheckCircle2 className="h-10 w-10" />
             </div>
             <h3 className="text-lg font-bold text-white mb-2">Check Your Email</h3>
             <p className="text-gray-300 text-sm mb-6">
-              If an account exists for <strong>{email}</strong>, we have sent a secure recovery link to reset your password.
+              If the address is registered, you’ll receive a password reset link shortly.
             </p>
             <Link to="/login" className="text-emerald-400 hover:text-emerald-300 font-semibold transition-colors flex items-center justify-center gap-2 text-sm">
               <ArrowLeft className="h-4 w-4" /> Back to Login
@@ -67,6 +67,7 @@ export const ForgotPassword: React.FC = () => {
                 <input
                   type="email"
                   required
+                  maxLength={255}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@seatsync.com"

@@ -41,8 +41,8 @@ jobs:
           cache: maven
       - name: Check Docker availability
         run: docker info --format '{{.ServerVersion}}'
-      - name: Exercise booking and inventory
-        run: mvn --batch-mode --no-transfer-progress -pl booking-service,event-service -am -Dgroups=integration test
+      - name: Exercise booking, inventory and password reset
+        run: mvn --batch-mode --no-transfer-progress -pl booking-service,event-service,user-service -am -Dgroups=integration test
 
   frontend:
     name: Frontend lint and production build

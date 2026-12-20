@@ -6,6 +6,7 @@ import com.seatsync.userservice.dto.RegisterRequest;
 import com.seatsync.userservice.security.JwtTokenProvider;
 import com.seatsync.userservice.security.TokenBlacklistService;
 import com.seatsync.userservice.service.UserService;
+import com.seatsync.userservice.service.PasswordResetService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -17,7 +18,9 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.verify;
 
 @WebMvcTest(AuthController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -31,6 +34,9 @@ public class AuthControllerTests {
 
     @MockBean
     private UserService userService;
+
+    @MockBean
+    private PasswordResetService passwordReset;
 
     @MockBean
     private JwtTokenProvider jwtTokenProvider;
@@ -69,5 +75,17 @@ public class AuthControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.email").value("Email is required"))
                 .andExpect(jsonPath("$.password").value("Password is required"));
+    }
+
+    @Test
+    void forgotPasswordReturnsAnEmptyAcceptedResponseForAnyValidAddress() throws Exception {
+        for (String email : new String[]{"member@example.test", "unknown@example.test"}) {
+            mockMvc.perform(post("/api/auth/forgot-password")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(java.util.Map.of("email", email))))
+                    .andExpect(status().isAccepted())
+                    .andExpect(content().string(""));
+            verify(passwordReset).requestReset(email);
+        }
     }
 }

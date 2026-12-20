@@ -13,16 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import java.time.Duration;
-import java.util.HashMap;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,15 +43,6 @@ public class UserServiceTests {
 
     @Mock
     private TokenBlacklistService tokenBlacklistService;
-
-    @Mock
-    private StringRedisTemplate redisTemplate;
-
-    @Mock
-    private ValueOperations<String, String> valueOperations;
-
-    @Mock
-    private KafkaTemplate<String, Object> kafkaTemplate;
 
     @InjectMocks
     private UserService userService;
@@ -136,42 +122,4 @@ public class UserServiceTests {
         assertEquals("refreshToken", response.getRefreshToken());
     }
 
-    @Test
-    public void testInitiatePasswordReset_Success() {
-        String email = "john@example.com";
-        User user = User.builder()
-                .email(email)
-                .name("John Doe")
-                .build();
-
-        when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-
-        userService.initiatePasswordReset(email);
-
-        verify(valueOperations, times(1)).set(anyString(), eq(email), any(Duration.class));
-        verify(kafkaTemplate, times(1)).send(eq("password-resets"), any());
-    }
-
-    @Test
-    public void testCompletePasswordReset_Success() {
-        String token = "reset-token-uuid";
-        String email = "john@example.com";
-        String newPassword = "newPassword123";
-        User user = User.builder()
-                .email(email)
-                .name("John Doe")
-                .build();
-
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get("password:reset:" + token)).thenReturn(email);
-        when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
-        when(passwordEncoder.encode(newPassword)).thenReturn("encodedNewPassword");
-
-        userService.completePasswordReset(token, newPassword);
-
-        assertEquals("encodedNewPassword", user.getPassword());
-        verify(userRepository, times(1)).save(user);
-        verify(redisTemplate, times(1)).delete("password:reset:" + token);
-    }
 }
