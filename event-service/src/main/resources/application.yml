@@ -28,9 +28,6 @@ spring:
       password: ${REDIS_PASSWORD:}
       ssl:
         enabled: ${REDIS_SSL_ENABLED:false}
-  cache:
-    type: redis
-
 eureka:
   instance:
     nonSecurePortEnabled: false

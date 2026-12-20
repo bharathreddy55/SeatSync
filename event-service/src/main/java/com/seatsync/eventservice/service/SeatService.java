@@ -1,9 +1,11 @@
 package com.seatsync.eventservice.service;
 
+import com.seatsync.eventservice.model.Event;
 import com.seatsync.eventservice.model.Seat;
 import com.seatsync.eventservice.model.SeatStatus;
 import com.seatsync.eventservice.model.UsdSeatPrice;
 import com.seatsync.eventservice.repository.SeatRepository;
+import com.seatsync.eventservice.repository.EventRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,9 +23,11 @@ public class SeatService {
     private static final Duration HOLD_DURATION = Duration.ofMinutes(5);
 
     private final SeatRepository seatRepository;
+    private final EventRepository events;
 
-    public SeatService(SeatRepository seatRepository) {
+    public SeatService(SeatRepository seatRepository, EventRepository events) {
         this.seatRepository = seatRepository;
+        this.events = events;
     }
 
     public List<Seat> getSeatsByEventId(Long eventId) {
@@ -37,6 +41,7 @@ public class SeatService {
 
     @Transactional
     public SeatHold updateSeatStatus(Long seatId, Long eventId, UUID holdId, SeatStatus status) {
+        if (status == SeatStatus.HELD) requireActiveEvent(eventId);
         Seat seat = seatRepository.findByIdAndEventId(seatId, eventId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Seat not found for this event."));
         return applyStatus(seat, holdId, status, Instant.now(), 1);
@@ -44,6 +49,7 @@ public class SeatService {
 
     @Transactional
     public ReservationHold updateReservation(List<Long> seatIds, Long eventId, UUID holdId, SeatStatus status) {
+        if (status == SeatStatus.HELD) requireActiveEvent(eventId);
         List<Seat> seats = seatRepository.findByEventIdAndIdInOrderByIdAsc(eventId, seatIds);
         if (seats.size() != seatIds.size()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "One or more seats do not belong to this event.");
@@ -63,6 +69,14 @@ public class SeatService {
             }
         }
         return status == SeatStatus.HELD ? new ReservationHold(expiresAt, UsdSeatPrice.CURRENCY, quotes) : null;
+    }
+
+    private void requireActiveEvent(Long eventId) {
+        String currentStatus = events.lockStatusForReservation(eventId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+        if (!Event.ACTIVE.equals(currentStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This event is closed to new reservations.");
+        }
     }
 
     private SeatHold applyStatus(Seat seat, UUID holdId, SeatStatus status, Instant now, int holdSize) {

@@ -66,7 +66,7 @@ export const EventDetails: React.FC = () => {
   };
 
   const handleSelectSeat = (seat: Seat) => {
-    if (seat.status !== 'AVAILABLE') return;
+    if (event?.status !== 'ACTIVE' || seat.status !== 'AVAILABLE') return;
     
     const isSelected = selectedSeats.some(s => s.id === seat.id);
     if (isSelected) {
@@ -82,7 +82,7 @@ export const EventDetails: React.FC = () => {
   };
 
   const handleBookSelectedSeats = async () => {
-    if (!event || selectedSeats.length !== maxSeats || holdingSeatId !== null) return;
+    if (event?.status !== 'ACTIVE' || selectedSeats.length !== maxSeats || holdingSeatId !== null) return;
     if (!user) {
       navigate('/login');
       return;
@@ -207,7 +207,7 @@ export const EventDetails: React.FC = () => {
                 <span className="w-6 text-right font-black text-gray-500 text-sm mr-2">{rowLetter}</span>
                 <div className="flex gap-2.5">
                   {groupedSeats[rowLetter].map((seat) => {
-                    const isAvailable = seat.status === 'AVAILABLE';
+                    const isAvailable = event.status === 'ACTIVE' && seat.status === 'AVAILABLE';
                     const isHeld = seat.status === 'HELD';
                     const isBooked = seat.status === 'BOOKED';
                     const isHolding = holdingSeatId === seat.id;
@@ -233,7 +233,7 @@ export const EventDetails: React.FC = () => {
                     return (
                       <button
                         key={seat.id}
-                        disabled={(!isAvailable && !isSelected) || isHolding}
+                        disabled={event.status !== 'ACTIVE' || (!isAvailable && !isSelected) || isHolding}
                         onClick={() => handleSelectSeat(seat)}
                         className={`w-9.5 h-9.5 rounded-lg text-xxs font-extrabold flex items-center justify-center transition-all duration-200 ${btnClass}`}
                         title={`Seat ${seat.seatNumber} - $${seat.price} (${seat.status})`}
@@ -275,12 +275,18 @@ export const EventDetails: React.FC = () => {
             HOLD DETAILS
           </h2>
 
+          {event.status !== 'ACTIVE' && (
+            <p role="status" className="rounded-xl bg-amber-500/10 p-4 text-sm text-amber-300">
+              This event is closed to new reservations. Existing tickets are still available in My Bookings.
+            </p>
+          )}
           <div className="space-y-6">
             {/* Number of Seats Dropdown Selector */}
             <div>
               <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2.5">Number of Seats to Book</label>
               <select
                 value={maxSeats}
+                disabled={event.status !== 'ACTIVE'}
                 onChange={(e) => {
                   setMaxSeats(parseInt(e.target.value));
                   setSelectedSeats([]); // reset selections on size change
@@ -335,7 +341,7 @@ export const EventDetails: React.FC = () => {
             {/* Booking action button */}
             <button
               onClick={handleBookSelectedSeats}
-              disabled={selectedSeats.length !== maxSeats || holdingSeatId !== null}
+              disabled={event.status !== 'ACTIVE' || selectedSeats.length !== maxSeats || holdingSeatId !== null}
               className="glow-btn w-full bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black py-4 rounded-xl text-xs uppercase tracking-widest cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed border border-emerald-400/20"
             >
               {holdingSeatId !== null ? 'Placing Locks...' : selectedSeats.length === maxSeats 

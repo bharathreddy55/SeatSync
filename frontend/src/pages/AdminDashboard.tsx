@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import api from '../api';
+import api, { getErrorMessage } from '../api';
 import { 
   LayoutDashboard, PlusCircle, Building, Calendar, DollarSign, 
   TableProperties, Sparkles, AlertCircle, CheckCircle, 
@@ -73,6 +73,9 @@ export const AdminDashboard: React.FC = () => {
   const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [monitoredSeats, setMonitoredSeats] = useState<Seat[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
+  const [retiringEvent, setRetiringEvent] = useState(false);
+  const [retirementError, setRetirementError] = useState('');
+  const [retirementNotice, setRetirementNotice] = useState('');
 
   useEffect(() => {
     fetchVenues();
@@ -99,16 +102,34 @@ export const AdminDashboard: React.FC = () => {
 
   const fetchEventsAndBookings = async () => {
     try {
-      const eventsRes = await api.get('/api/events');
-      setEvents(eventsRes.data);
-      if (eventsRes.data.length > 0 && !selectedEventId) {
-        setSelectedEventId(eventsRes.data[0].id.toString());
-      }
+      const { data: activeEvents } = await api.get<Event[]>('/api/events');
+      setEvents(activeEvents);
+      setSelectedEventId(current => activeEvents.some(event => String(event.id) === current)
+        ? current : (activeEvents[0] ? String(activeEvents[0].id) : ''));
 
       const bookingsRes = await api.get('/api/bookings');
       setBookings(bookingsRes.data);
     } catch (err) {
       console.error("Failed to load events/bookings data:", err);
+    }
+  };
+
+  const retireSelectedEvent = async () => {
+    const event = events.find(candidate => String(candidate.id) === selectedEventId);
+    if (!event || retiringEvent ||
+        !window.confirm(`Retire "${event.title}"? It will close to new reservations. Existing tickets will remain available.`)) return;
+    setRetiringEvent(true);
+    setRetirementError('');
+    setRetirementNotice('');
+    try {
+      await api.delete(`/api/events/${event.id}`);
+      setRetirementNotice(`${event.title} was retired.`);
+      setMonitoredSeats([]);
+      await fetchEventsAndBookings();
+    } catch (err) {
+      setRetirementError(getErrorMessage(err, 'Could not retire this event.'));
+    } finally {
+      setRetiringEvent(false);
     }
   };
 
@@ -168,7 +189,7 @@ export const AdminDashboard: React.FC = () => {
       setETime('');
       fetchEventsAndBookings();
     } catch (err: any) {
-      setEError(err.response?.data?.message || 'Failed to create event.');
+      setEError(getErrorMessage(err, 'Failed to create event.'));
     }
   };
 
@@ -479,8 +500,17 @@ export const AdminDashboard: React.FC = () => {
                 ))}
               </select>
             )}
+            {selectedEventId && (
+              <button type="button" onClick={retireSelectedEvent} disabled={retiringEvent}
+                className="rounded-lg border border-rose-400/30 px-3 py-2 text-xs text-rose-300 disabled:opacity-50">
+                {retiringEvent ? 'Retiring…' : 'Retire event'}
+              </button>
+            )}
           </div>
         </div>
+
+        {retirementError && <p role="alert" className="text-sm text-rose-300">{retirementError}</p>}
+        {retirementNotice && <p role="status" className="text-sm text-emerald-300">{retirementNotice}</p>}
 
         {selectedEventId ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

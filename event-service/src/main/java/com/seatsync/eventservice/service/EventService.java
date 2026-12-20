@@ -9,14 +9,13 @@ import com.seatsync.eventservice.model.Venue;
 import com.seatsync.eventservice.repository.EventRepository;
 import com.seatsync.eventservice.repository.SeatRepository;
 import com.seatsync.eventservice.repository.VenueRepository;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,7 +33,6 @@ public class EventService {
     }
 
     @Transactional
-    @CacheEvict(value = "events", allEntries = true)
     public Event createEvent(EventRequest request) {
         long seatPrice;
         try {
@@ -58,7 +56,7 @@ public class EventService {
                 .date(request.getDate())
                 .time(request.getTime())
                 .description(request.getDescription())
-                .status("ACTIVE")
+                .status(Event.ACTIVE)
                 .build();
 
         event = eventRepository.save(event);
@@ -84,25 +82,28 @@ public class EventService {
         return event;
     }
 
-    @Cacheable(value = "events")
     public List<Event> getAllEvents() {
-        return eventRepository.findAll();
+        return eventRepository.findByStatus(Event.ACTIVE);
     }
 
-    @Cacheable(value = "events", key = "#p0")
     public Event getEventById(Long id) {
         return eventRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Event not found with ID: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
     }
 
     public List<Event> searchEvents(String query) {
-        return eventRepository.findByTitleContainingIgnoreCase(query);
+        return eventRepository.findByStatusAndTitleContainingIgnoreCase(Event.ACTIVE, query);
     }
 
-    @CacheEvict(value = "events", key = "#p0")
     @Transactional
-    public void deleteEvent(Long id) {
-        Event event = getEventById(id);
-        eventRepository.delete(event);
+    public void retireEvent(Long id) {
+        Event event = eventRepository.lockForRetirement(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+        if (Event.RETIRED.equals(event.getStatus())) return;
+        if (seatRepository.countActiveHolds(id, SeatStatus.HELD, Instant.now()) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "An active reservation is holding seats. Try again after checkout completes or the hold expires.");
+        }
+        event.setStatus(Event.RETIRED);
     }
 }

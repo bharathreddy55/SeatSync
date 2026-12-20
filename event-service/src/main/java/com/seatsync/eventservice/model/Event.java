@@ -8,6 +8,8 @@ import java.time.LocalTime;
 @Table(name = "events")
 public class Event implements java.io.Serializable {
     private static final long serialVersionUID = 1L;
+    public static final String ACTIVE = "ACTIVE";
+    public static final String RETIRED = "RETIRED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

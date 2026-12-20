@@ -2,7 +2,11 @@ package com.seatsync.eventservice.service;
 
 import com.seatsync.eventservice.model.Seat;
 import com.seatsync.eventservice.model.SeatStatus;
+import com.seatsync.eventservice.model.Event;
+import com.seatsync.eventservice.model.Venue;
+import com.seatsync.eventservice.repository.EventRepository;
 import com.seatsync.eventservice.repository.SeatRepository;
+import com.seatsync.eventservice.repository.VenueRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -22,6 +26,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -33,12 +39,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("integration")
 @Testcontainers
-@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop", "spring.cache.type=none"})
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(SeatService.class)
+@Import({SeatService.class, EventService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class SeatReservationIntegrationTests {
-    private static final long EVENT_ID = 41L;
+    private Long eventId;
 
     @Container
     private static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15-alpine");
@@ -56,9 +62,23 @@ class SeatReservationIntegrationTests {
     @Autowired
     private SeatService inventory;
 
+    @Autowired
+    private EventRepository eventRepository;
+
+    @Autowired
+    private VenueRepository venueRepository;
+
+    @Autowired
+    private EventService events;
+
     @BeforeEach
     void clearInventory() {
         seats.deleteAllInBatch();
+        eventRepository.deleteAllInBatch();
+        venueRepository.deleteAllInBatch();
+        Venue venue = venueRepository.saveAndFlush(new Venue(null, "Test venue", "Test city", 40));
+        eventId = eventRepository.saveAndFlush(Event.builder().title("Test show").venue(venue)
+                .date(LocalDate.of(2030, 1, 1)).time(LocalTime.NOON).status(Event.ACTIVE).build()).getId();
     }
 
     @Test
@@ -66,14 +86,40 @@ class SeatReservationIntegrationTests {
         Long available = createSeat("A1");
         Long held = createSeat("A2");
         UUID original = UUID.randomUUID();
-        inventory.updateReservation(List.of(held), EVENT_ID, original, SeatStatus.HELD);
+        inventory.updateReservation(List.of(held), eventId, original, SeatStatus.HELD);
 
         var rejected = assertThrows(ResponseStatusException.class, () ->
-                inventory.updateReservation(List.of(available, held), EVENT_ID, UUID.randomUUID(), SeatStatus.HELD));
+                inventory.updateReservation(List.of(available, held), eventId, UUID.randomUUID(), SeatStatus.HELD));
 
         assertEquals(HttpStatus.CONFLICT, rejected.getStatusCode());
         assertEquals(SeatStatus.AVAILABLE, inventory.getSeatById(available).getStatus());
         assertEquals(original, inventory.getSeatById(held).getHoldId());
+    }
+
+    @Test
+    void retirementWaitsForCheckoutAndPreservesConfirmedTickets() {
+        Long booked = createSeat("C1");
+        Long free = createSeat("C2");
+        UUID hold = UUID.randomUUID();
+        inventory.updateReservation(List.of(booked), eventId, hold, SeatStatus.HELD);
+
+        var blocked = assertThrows(ResponseStatusException.class, () -> events.retireEvent(eventId));
+        assertEquals(HttpStatus.CONFLICT, blocked.getStatusCode());
+        assertEquals(Event.ACTIVE, events.getEventById(eventId).getStatus());
+
+        inventory.updateReservation(List.of(booked), eventId, hold, SeatStatus.BOOKED);
+        events.retireEvent(eventId);
+        events.retireEvent(eventId);
+
+        assertTrue(events.getAllEvents().isEmpty());
+        assertTrue(events.searchEvents("Test show").isEmpty());
+        assertEquals(Event.RETIRED, events.getEventById(eventId).getStatus());
+        assertEquals(SeatStatus.BOOKED, inventory.getSeatById(booked).getStatus());
+        inventory.updateReservation(List.of(booked), eventId, hold, SeatStatus.BOOKED);
+        var closed = assertThrows(ResponseStatusException.class, () ->
+                inventory.updateReservation(List.of(free), eventId, UUID.randomUUID(), SeatStatus.HELD));
+        assertEquals(HttpStatus.CONFLICT, closed.getStatusCode());
+        assertEquals(SeatStatus.AVAILABLE, inventory.getSeatById(free).getStatus());
     }
 
     @Test
@@ -108,7 +154,7 @@ class SeatReservationIntegrationTests {
     private boolean holdAfterStart(CountDownLatch start, List<Long> ids, UUID holdId) throws InterruptedException {
         assertTrue(start.await(5, TimeUnit.SECONDS));
         try {
-            inventory.updateReservation(ids, EVENT_ID, holdId, SeatStatus.HELD);
+            inventory.updateReservation(ids, eventId, holdId, SeatStatus.HELD);
             return true;
         } catch (ResponseStatusException ex) {
             assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
@@ -117,7 +163,7 @@ class SeatReservationIntegrationTests {
     }
 
     private Long createSeat(String label) {
-        return seats.saveAndFlush(Seat.builder().eventId(EVENT_ID).seatNumber(label)
+        return seats.saveAndFlush(Seat.builder().eventId(eventId).seatNumber(label)
                 .price(12.50).status(SeatStatus.AVAILABLE).build()).getId();
     }
 }

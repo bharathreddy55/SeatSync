@@ -7,7 +7,9 @@ import com.seatsync.eventservice.service.EventService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/events")
@@ -44,10 +46,16 @@ public class EventController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteEvent(@PathVariable("id") Long id,
+    public ResponseEntity<Void> retireEvent(@PathVariable("id") Long id,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         access.requireOrganizer(authorization);
-        eventService.deleteEvent(id);
+        eventService.retireEvent(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> showEventError(ResponseStatusException exception) {
+        String message = exception.getReason() == null ? "The event request could not be completed." : exception.getReason();
+        return ResponseEntity.status(exception.getStatusCode()).body(Map.of("error", message));
     }
 }
