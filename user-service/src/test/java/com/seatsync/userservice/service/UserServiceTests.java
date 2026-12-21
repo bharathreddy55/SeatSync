@@ -6,8 +6,6 @@ import com.seatsync.userservice.dto.RegisterRequest;
 import com.seatsync.userservice.model.Role;
 import com.seatsync.userservice.model.User;
 import com.seatsync.userservice.repository.UserRepository;
-import com.seatsync.userservice.security.JwtTokenProvider;
-import com.seatsync.userservice.security.TokenBlacklistService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -36,13 +34,10 @@ public class UserServiceTests {
     private PasswordEncoder passwordEncoder;
 
     @Mock
-    private JwtTokenProvider jwtTokenProvider;
-
-    @Mock
     private AuthenticationManager authenticationManager;
 
     @Mock
-    private TokenBlacklistService tokenBlacklistService;
+    private UserSessionService sessions;
 
     @InjectMocks
     private UserService userService;
@@ -69,12 +64,8 @@ public class UserServiceTests {
         when(userRepository.existsByEmail(request.getEmail())).thenReturn(false);
         when(passwordEncoder.encode(request.getPassword())).thenReturn("encodedPassword");
         when(userRepository.save(any(User.class))).thenReturn(savedUser);
-        when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.of(savedUser));
-
-        Authentication auth = mock(Authentication.class);
-        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class))).thenReturn(auth);
-        when(jwtTokenProvider.generateToken(eq(savedUser.getEmail()), anyMap())).thenReturn("accessToken");
-        when(jwtTokenProvider.generateRefreshToken(savedUser.getEmail())).thenReturn("refreshToken");
+        when(sessions.start(savedUser)).thenReturn(
+                AuthResponse.builder().accessToken("accessToken").refreshToken("refreshToken").build());
 
         AuthResponse response = userService.register(request);
 
@@ -111,9 +102,9 @@ public class UserServiceTests {
 
         Authentication auth = mock(Authentication.class);
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class))).thenReturn(auth);
-        when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.of(user));
-        when(jwtTokenProvider.generateToken(eq(user.getEmail()), anyMap())).thenReturn("accessToken");
-        when(jwtTokenProvider.generateRefreshToken(user.getEmail())).thenReturn("refreshToken");
+        when(userRepository.lockByEmail(request.getEmail())).thenReturn(Optional.of(user));
+        when(sessions.start(user)).thenReturn(
+                AuthResponse.builder().accessToken("accessToken").refreshToken("refreshToken").build());
 
         AuthResponse response = userService.login(request);
 

@@ -36,15 +36,17 @@ public class PasswordResetService {
     private final UserActivityRepository activities;
     private final PasswordEncoder passwordEncoder;
     private final PasswordResetDeliveryRepository deliveries;
+    private final UserSessionService sessions;
 
     public PasswordResetService(UserRepository users, PasswordResetTokenRepository tokens,
                                 UserActivityRepository activities, PasswordEncoder passwordEncoder,
-                                PasswordResetDeliveryRepository deliveries) {
+                                PasswordResetDeliveryRepository deliveries, UserSessionService sessions) {
         this.users = users;
         this.tokens = tokens;
         this.activities = activities;
         this.passwordEncoder = passwordEncoder;
         this.deliveries = deliveries;
+        this.sessions = sessions;
     }
 
     @Transactional
@@ -77,6 +79,7 @@ public class PasswordResetService {
         user.setPassword(passwordEncoder.encode(newPassword));
         user.setPasswordResetAt(Instant.now());
         tokens.revokeForUser(userId);
+        sessions.revokeAll(userId);
         activities.save(new UserActivity(user.getEmail(), "PASSWORD_RESET_COMPLETED"));
     }
 

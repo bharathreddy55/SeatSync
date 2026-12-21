@@ -7,10 +7,20 @@ export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [logoutPending, setLogoutPending] = React.useState(false);
+  const [logoutError, setLogoutError] = React.useState('');
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleLogout = async () => {
+    setLogoutPending(true);
+    setLogoutError('');
+    try {
+      await logout();
+      navigate('/login');
+    } catch {
+      setLogoutError('Could not end your session. Try signing out again.');
+    } finally {
+      setLogoutPending(false);
+    }
   };
 
   const isActive = (path: string) => location.pathname === path;
@@ -67,10 +77,12 @@ export const Navbar: React.FC = () => {
 
             <button 
               onClick={handleLogout}
+              disabled={logoutPending}
               className="flex items-center gap-2 text-sm font-semibold text-rose-400 hover:text-rose-300 transition-all cursor-pointer"
             >
-              <LogOut className="h-4.5 w-4.5" /> Logout
+              <LogOut className="h-4.5 w-4.5" /> {logoutPending ? 'Signing out…' : 'Logout'}
             </button>
+            {logoutError && <p role="alert" className="text-xs text-rose-300">{logoutError}</p>}
           </>
         ) : (
           <div className="flex items-center gap-6">

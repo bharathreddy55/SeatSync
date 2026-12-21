@@ -1,4 +1,5 @@
-import axios from 'axios';
+import axios, { isAxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { clearSession, readSession, saveSession, withSessionLock, type Session } from './session';
 
 let rawBaseURL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -16,59 +17,80 @@ if (rawBaseURL && !rawBaseURL.startsWith('http://') && !rawBaseURL.startsWith('h
   }
 }
 
-const api = axios.create(
-  rawBaseURL ? { baseURL: rawBaseURL } : {}
-);
+const options = rawBaseURL ? { baseURL: rawBaseURL } : {};
+const api = axios.create(options);
+const sessionApi = axios.create(options);
+const refreshes = new Map<string, Promise<Session | null>>();
+const publicAuth = /^\/api\/auth\/(login|register|refresh|logout|forgot-password|reset-password)(\?|$)/;
 
-// Request interceptor to attach JWT token
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('accessToken');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
-  }
-);
+type SessionRequest = InternalAxiosRequestConfig & {
+  sessionId?: string;
+  accessToken?: string;
+  retried?: boolean;
+};
 
-// Response interceptor to handle token refresh
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
-      try {
-        const refreshToken = localStorage.getItem('refreshToken');
-        if (!refreshToken) {
-          throw new Error('No refresh token available');
-        }
-        
-        // Call refresh endpoint
-        const response = await axios.post('/api/auth/refresh', { refreshToken });
-        const { accessToken, refreshToken: newRefreshToken } = response.data;
-        
-        localStorage.setItem('accessToken', accessToken);
-        localStorage.setItem('refreshToken', newRefreshToken);
-        
-        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-        return api(originalRequest);
-      } catch (refreshError) {
-        // Clear local storage and redirect to login if refresh fails
-        localStorage.clear();
-        // Don't force redirect immediately if we are already on login/register page
-        if (!window.location.pathname.includes('/login') && !window.location.pathname.includes('/register')) {
-          window.location.href = '/login';
-        }
-        return Promise.reject(refreshError);
-      }
-    }
-    return Promise.reject(error);
+api.interceptors.request.use((config: SessionRequest) => {
+  if (publicAuth.test(config.url ?? '')) return config;
+  const session = readSession();
+  if (config.retried && session?.sessionId !== config.sessionId) {
+    throw new axios.CanceledError('The session changed before retrying the request.');
   }
-);
+  if (session) {
+    config.sessionId = session.sessionId;
+    config.accessToken = session.accessToken;
+    config.headers.set('Authorization', `Bearer ${session.accessToken}`);
+  }
+  return config;
+});
+
+function refreshSession(sessionId: string, usedToken?: string) {
+  const running = refreshes.get(sessionId);
+  if (running) return running;
+  const refresh = withSessionLock(sessionId, async () => {
+    const current = readSession();
+    if (current?.sessionId !== sessionId) return null;
+    if (current.accessToken !== usedToken) return current;
+    try {
+      const { data } = await sessionApi.post<Session>('/api/auth/refresh', { refreshToken: current.refreshToken });
+      const latest = readSession();
+      if (latest?.sessionId !== sessionId) return null;
+      if (latest.refreshToken !== current.refreshToken) return latest;
+      saveSession(data);
+      return data;
+    } catch (error) {
+      const latest = readSession();
+      if (latest?.sessionId === sessionId && latest.refreshToken !== current.refreshToken) return latest;
+      if (isAxiosError(error) && error.response?.status === 401) clearSession(current);
+      throw error;
+    }
+  }).finally(() => refreshes.delete(sessionId));
+  refreshes.set(sessionId, refresh);
+  return refresh;
+}
+
+api.interceptors.response.use(response => response, async error => {
+  const request = error.config as SessionRequest | undefined;
+  if (error.response?.status !== 401 || !request?.sessionId || request.retried) throw error;
+  const session = await refreshSession(request.sessionId, request.accessToken);
+  if (!session) throw error;
+  request.retried = true;
+  return api(request);
+});
+
+export async function logoutSession() {
+  const started = readSession();
+  if (!started) return;
+  await withSessionLock(started.sessionId, async () => {
+    const current = readSession();
+    if (current?.sessionId !== started.sessionId) return;
+    try {
+      await sessionApi.post('/api/auth/logout', { refreshToken: current.refreshToken });
+    } catch (error) {
+      if (!isAxiosError(error) || error.response?.status !== 401) throw error;
+    }
+    clearSession(current);
+  });
+}
 
 export const getErrorMessage = (err: any, fallback: string = 'An error occurred'): string => {
   if (err.response?.data) {

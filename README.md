@@ -94,11 +94,12 @@ Confirmations use the `booking-confirmations-v1` topic. Create this topic before
 
 The consumer retries temporary email delivery failures. Delivery is at least once. If a process stops after Kafka or SMTP accepts a message but before its acknowledgement is recorded, the confirmation can be sent again.
 
-### 5. Stateless Session Management & Silent Token Refresh
+### 5. Session management and silent refresh
 SeatSync employs a stateless authentication architecture using JSON Web Tokens (JWT) to secure access across microservices without relying on server-side session memory:
-* **Stateless Sessions:** Upon login, the user receives an `accessToken` (short-lived, e.g. 15 minutes) and a `refreshToken` (long-lived, e.g. 7 days). These are stored in the client's local storage.
+* **Sessions:** Login creates a seven-day session with a 15-minute access token and a single-use refresh credential. PostgreSQL stores the refresh digest. The user, booking, and event services use the same Redis instance to check whether an access token's session is active.
 * **Securing Requests:** The React client attaches the `Authorization: Bearer <token>` header to all outgoing API requests routed through the Spring Cloud API Gateway.
-* **Silent Auto-Refresh Loop:** If a request returns `401 Unauthorized` because the access token expired, an Axios interceptor intercepts the response, makes a request to `/api/auth/refresh` using the refresh token, updates local storage with the new token, and seamlessly retries the original user request without logging them out or forcing a page refresh.
+* **Refresh and revocation:** The browser uses the configured API origin and shares one refresh for concurrent requests. Each refresh consumes the previous credential. Logout ends the current session and a password reset ends all sessions for that account.
+* **Rollout:** Deploy user, booking, event, and frontend changes together. Existing users sign in again. The browser still stores the session in local storage. Moving refresh credentials to an HttpOnly cookie remains a deployment hardening task.
 
 ---
 

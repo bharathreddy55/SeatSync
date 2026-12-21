@@ -8,6 +8,7 @@ import com.seatsync.userservice.dto.ForgotPasswordRequest;
 import com.seatsync.userservice.dto.ResetPasswordRequest;
 import com.seatsync.userservice.service.UserService;
 import com.seatsync.userservice.service.PasswordResetService;
+import com.seatsync.userservice.service.UserSessionService;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,10 +28,12 @@ public class AuthController {
 
     private final UserService userService;
     private final PasswordResetService passwordReset;
+    private final UserSessionService sessions;
 
-    public AuthController(UserService userService, PasswordResetService passwordReset) {
+    public AuthController(UserService userService, PasswordResetService passwordReset, UserSessionService sessions) {
         this.userService = userService;
         this.passwordReset = passwordReset;
+        this.sessions = sessions;
     }
 
     @PostMapping("/register")
@@ -45,11 +48,7 @@ public class AuthController {
 
     @PostMapping("/refresh")
     public ResponseEntity<AuthResponse> refresh(@RequestBody Map<String, String> requestBody) {
-        String refreshToken = requestBody.get("refreshToken");
-        if (refreshToken == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        return ResponseEntity.ok(userService.refreshToken(refreshToken));
+        return ResponseEntity.ok(sessions.refresh(requestBody.get("refreshToken")));
     }
 
     @GetMapping("/profile")
@@ -69,10 +68,8 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authHeader) {
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            userService.logout(authHeader.substring(7));
-        }
+    public ResponseEntity<Void> logout(@RequestBody Map<String, String> requestBody) {
+        sessions.logout(requestBody.get("refreshToken"));
         return ResponseEntity.ok().build();
     }
 

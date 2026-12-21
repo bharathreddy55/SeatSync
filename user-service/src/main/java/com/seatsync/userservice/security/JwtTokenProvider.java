@@ -1,98 +1,52 @@
 package com.seatsync.userservice.security;
 
+import com.seatsync.userservice.model.User;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import javax.crypto.SecretKey;
+import java.time.Instant;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.function.Function;
+import java.util.UUID;
 
 @Component
 public class JwtTokenProvider {
 
-    @Value("${jwt.secret}")
-    private String secret;
+    private final javax.crypto.SecretKey signingKey;
+    private final JwtParser accessTokens;
+    private final long accessLifetimeMs;
 
-    @Value("${jwt.expiration}")
-    private long jwtExpiration;
-
-    @Value("${jwt.refreshExpiration}")
-    private long refreshExpiration;
-
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(secret);
-        return Keys.hmacShaKeyFor(keyBytes);
+    public JwtTokenProvider(@Value("${jwt.secret}") String key, @Value("${jwt.expiration}") long accessLifetimeMs) {
+        this.signingKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(key));
+        this.accessLifetimeMs = accessLifetimeMs;
+        this.accessTokens = Jwts.parser().verifyWith(signingKey).requireIssuer("seatsync-user-service")
+                .requireAudience("seatsync-api").require("token_use", "access").build();
     }
 
-    public String extractUsername(String token) {
-        return extractClaim(token, Claims::getSubject);
-    }
-
-    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = extractAllClaims(token);
-        return claimsResolver.apply(claims);
-    }
-
-    public String generateToken(String username, Map<String, Object> extraClaims) {
-        return buildToken(extraClaims, username, jwtExpiration, "access");
-    }
-
-    public String generateRefreshToken(String username) {
-        return buildToken(new HashMap<>(), username, refreshExpiration, "refresh");
-    }
-
-    private String buildToken(Map<String, Object> extraClaims, String username, long expiration, String purpose) {
+    public String generateAccessToken(User user, UUID sessionId, Instant sessionExpiry) {
+        Instant now = Instant.now();
+        Instant expiry = now.plusMillis(accessLifetimeMs);
+        if (sessionExpiry.isBefore(expiry)) expiry = sessionExpiry;
         return Jwts.builder()
-                .claims(extraClaims)
                 .issuer("seatsync-user-service")
-                .claim("token_use", purpose)
-                .subject(username)
-                .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis() + expiration))
-                .signWith(getSigningKey())
+                .audience().add("seatsync-api").and()
+                .claim("token_use", "access")
+                .claim("sid", sessionId.toString())
+                .claim("userId", user.getId())
+                .claim("role", user.getRole().name())
+                .id(UUID.randomUUID().toString())
+                .subject(user.getEmail())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(expiry))
+                .signWith(signingKey)
                 .compact();
     }
 
-    public boolean isTokenValid(String token, String username) {
-        Claims claims = extractAllClaims(token);
-        return username.equals(claims.getSubject()) && claims.getExpiration() != null
-                && "access".equals(claims.get("token_use"));
-    }
-
-    public boolean isRefreshTokenValid(String token) {
-        try {
-            Claims claims = extractAllClaims(token);
-            return claims.getExpiration() != null && "refresh".equals(claims.get("token_use"));
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    public Date extractExpiration(String token) {
-        return extractClaim(token, Claims::getExpiration);
-    }
-
-    public long getRemainingLifespan(String token) {
-        try {
-            Date expiration = extractExpiration(token);
-            return expiration.getTime() - System.currentTimeMillis();
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private Claims extractAllClaims(String token) {
-        return Jwts.parser()
-                .verifyWith(getSigningKey())
-                .requireIssuer("seatsync-user-service")
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+    public Claims parseAccessToken(String token) {
+        return accessTokens.parseSignedClaims(token).getPayload();
     }
 }

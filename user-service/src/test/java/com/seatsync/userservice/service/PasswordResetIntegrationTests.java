@@ -8,6 +8,9 @@ import com.seatsync.userservice.repository.PasswordResetTokenRepository;
 import com.seatsync.userservice.repository.PasswordResetDeliveryRepository;
 import com.seatsync.userservice.repository.UserActivityRepository;
 import com.seatsync.userservice.repository.UserRepository;
+import com.seatsync.userservice.repository.UserSessionRepository;
+import com.seatsync.userservice.security.JwtTokenProvider;
+import com.seatsync.userservice.security.SessionAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,6 +31,14 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -54,7 +65,8 @@ import static org.mockito.Mockito.when;
 @Testcontainers
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({JpaConfig.class, PasswordResetService.class, PasswordResetOutboxPublisher.class,
+@Import({JpaConfig.class, PasswordResetService.class, PasswordResetOutboxPublisher.class, UserSessionService.class,
+        JwtTokenProvider.class,
         PasswordResetIntegrationTests.EncoderConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class PasswordResetIntegrationTests {
@@ -68,6 +80,9 @@ class PasswordResetIntegrationTests {
         properties.add("spring.datasource.url", postgres::getJdbcUrl);
         properties.add("spring.datasource.username", postgres::getUsername);
         properties.add("spring.datasource.password", postgres::getPassword);
+        byte[] signingKey = new byte[32];
+        new SecureRandom().nextBytes(signingKey);
+        properties.add("jwt.secret", () -> Base64.getEncoder().encodeToString(signingKey));
     }
 
     @TestConfiguration
@@ -96,12 +111,19 @@ class PasswordResetIntegrationTests {
     private UserActivityRepository activities;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private UserSessionService sessions;
+    @Autowired
+    private UserSessionRepository sessionRecords;
+    @MockBean
+    private SessionAccess sessionAccess;
     @MockBean
     private KafkaTemplate<String, Object> kafka;
 
     @BeforeEach
     void createAccount() {
         deliveries.deleteAllInBatch();
+        sessionRecords.deleteAllInBatch();
         tokens.deleteAllInBatch();
         activities.deleteAllInBatch();
         users.deleteAllInBatch();
@@ -208,5 +230,43 @@ class PasswordResetIntegrationTests {
         var messages = ArgumentCaptor.forClass(PasswordResetEvent.class);
         verify(kafka, atLeastOnce()).send(eq("password-resets"), messages.capture());
         return messages.getValue().getToken();
+    }
+
+    @Test
+    void refreshRotatesTheCredentialAndLogoutRevokesTheSession() {
+        var initial = startSession();
+        var rotated = sessions.refresh(initial.getRefreshToken());
+        assertEquals(initial.getSessionId(), rotated.getSessionId());
+        assertNotEquals(initial.getRefreshToken(), rotated.getRefreshToken());
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ResponseStatusException.class,
+                () -> sessions.refresh(initial.getRefreshToken())).getStatusCode());
+
+        sessions.logout(rotated.getRefreshToken());
+
+        verify(sessionAccess).revoke(initial.getId(), List.of(UUID.fromString(initial.getSessionId())));
+        assertEquals(0, sessionRecords.count());
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ResponseStatusException.class,
+                () -> sessions.refresh(rotated.getRefreshToken())).getStatusCode());
+    }
+
+    @Test
+    void passwordResetRevokesEverySession() {
+        var first = startSession();
+        var second = startSession();
+        String token = createLink();
+
+        reset.resetPassword(token, "newPassword");
+
+        verify(sessionAccess).revoke(eq(first.getId()), org.mockito.ArgumentMatchers.argThat(ids ->
+                ids.containsAll(List.of(UUID.fromString(first.getSessionId()), UUID.fromString(second.getSessionId())))));
+        assertEquals(0, sessionRecords.count());
+        assertThrows(ResponseStatusException.class, () -> sessions.refresh(first.getRefreshToken()));
+        assertThrows(ResponseStatusException.class, () -> sessions.refresh(second.getRefreshToken()));
+    }
+
+    private com.seatsync.userservice.dto.AuthResponse startSession() {
+        when(sessionAccess.isActive(any(), any())).thenReturn(true);
+        return new TransactionTemplate(manager).execute(status ->
+                sessions.start(users.lockByEmail(EMAIL).orElseThrow()));
     }
 }

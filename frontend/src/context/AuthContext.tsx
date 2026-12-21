@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { logoutSession } from '../api';
+import { readSession, saveSession, watchSession, type Session } from '../session';
 
 interface User {
   id: number;
@@ -9,67 +11,33 @@ interface User {
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
-  login: (userData: any) => void;
-  logout: () => void;
+  login: (userData: Session) => void;
+  logout: () => Promise<void>;
   loading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const accessToken = localStorage.getItem('accessToken');
-    const role = localStorage.getItem('role');
-    const name = localStorage.getItem('name');
-    const email = localStorage.getItem('email');
-    const idStr = localStorage.getItem('userId');
-
-    if (accessToken && role && name && email && idStr) {
-      setToken(accessToken);
-      setUser({
-        id: parseInt(idStr),
-        name,
-        email,
-        role
-      });
-    }
-    setLoading(false);
-  }, []);
-
-  const login = (userData: any) => {
-    localStorage.setItem('accessToken', userData.accessToken);
-    localStorage.setItem('refreshToken', userData.refreshToken);
-    localStorage.setItem('role', userData.role);
-    localStorage.setItem('name', userData.name);
-    localStorage.setItem('email', userData.email);
-    localStorage.setItem('userId', userData.id.toString());
-
-    setToken(userData.accessToken);
-    setUser({
-      id: userData.id,
-      name: userData.name,
-      email: userData.email,
-      role: userData.role
-    });
-  };
-
-  const logout = () => {
-    localStorage.clear();
-    setToken(null);
-    setUser(null);
-  };
+  const [user, setUser] = useState<User | null>(() => profile(readSession()));
+  useEffect(() => watchSession(() => setUser(current => {
+    const next = profile(readSession());
+    return current && next && current.id === next.id && current.name === next.name &&
+      current.email === next.email && current.role === next.role ? current : next;
+  })), []);
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, login: saveSession, logout: logoutSession, loading: false }}>
       {children}
     </AuthContext.Provider>
   );
 };
+
+function profile(session: Session | null): User | null {
+  if (!session) return null;
+  const { id, name, email, role } = session;
+  return { id, name, email, role };
+}
 
 export const useAuth = () => {
   const context = useContext(AuthContext);

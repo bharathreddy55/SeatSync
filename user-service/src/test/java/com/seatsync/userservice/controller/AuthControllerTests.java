@@ -4,9 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seatsync.userservice.dto.LoginRequest;
 import com.seatsync.userservice.dto.RegisterRequest;
 import com.seatsync.userservice.security.JwtTokenProvider;
-import com.seatsync.userservice.security.TokenBlacklistService;
+import com.seatsync.userservice.security.SessionAccess;
 import com.seatsync.userservice.service.UserService;
 import com.seatsync.userservice.service.PasswordResetService;
+import com.seatsync.userservice.service.UserSessionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -42,7 +43,10 @@ public class AuthControllerTests {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockBean
-    private TokenBlacklistService tokenBlacklistService;
+    private SessionAccess sessionAccess;
+
+    @MockBean
+    private UserSessionService sessions;
 
     @MockBean
     private UserDetailsService userDetailsService;

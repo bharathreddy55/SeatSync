@@ -37,6 +37,7 @@ public class EventAccess {
         }
         this.organizerTokens = Jwts.parser().verifyWith(userSigningKey)
                 .requireIssuer("seatsync-user-service")
+                .requireAudience("seatsync-api")
                 .require("token_use", "access")
                 .build();
         this.inventoryTokens = Jwts.parser().verifyWith(inventorySigningKey)
@@ -50,7 +51,17 @@ public class EventAccess {
     public void requireOrganizer(String authorization) {
         String token = bearerToken(authorization);
         Claims claims = parse(organizerTokens, token);
-        if (!Boolean.FALSE.equals(redis.hasKey("token:blacklist:" + token))) {
+        Long userId;
+        UUID sessionId;
+        try {
+            userId = claims.get("userId", Long.class);
+            String sid = claims.get("sid", String.class);
+            if (userId == null || userId <= 0 || sid == null) throw unauthorized();
+            sessionId = UUID.fromString(sid);
+        } catch (JwtException | IllegalArgumentException ex) {
+            throw unauthorized();
+        }
+        if (!Boolean.TRUE.equals(redis.hasKey("auth:session:{" + userId + "}:" + sessionId))) {
             throw unauthorized();
         }
         if (!"ADMIN".equals(claims.get("role"))) {

@@ -8,6 +8,7 @@ public class AuthResponse {
     private String name;
     private String email;
     private String role;
+    private String sessionId;
 
     public AuthResponse() {}
 
@@ -35,6 +36,8 @@ public class AuthResponse {
     public void setEmail(String email) { this.email = email; }
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+    public String getSessionId() { return sessionId; }
+    public void setSessionId(String sessionId) { this.sessionId = sessionId; }
 
     public static AuthResponseBuilder builder() {
         return new AuthResponseBuilder();

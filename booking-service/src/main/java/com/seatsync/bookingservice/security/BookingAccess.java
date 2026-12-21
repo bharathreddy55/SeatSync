@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Objects;
+import java.util.UUID;
 
 @Component
 public class BookingAccess {
@@ -23,6 +24,7 @@ public class BookingAccess {
         this.parser = Jwts.parser()
                 .verifyWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(signingKey)))
                 .requireIssuer("seatsync-user-service")
+                .requireAudience("seatsync-api")
                 .require("token_use", "access")
                 .build();
         this.redis = redis;
@@ -36,10 +38,14 @@ public class BookingAccess {
         Claims claims;
         Long userId;
         String role;
+        UUID sessionId;
         try {
             claims = parser.parseSignedClaims(token).getPayload();
             userId = claims.get("userId", Long.class);
             role = claims.get("role", String.class);
+            String sid = claims.get("sid", String.class);
+            if (sid == null) throw unauthorized();
+            sessionId = UUID.fromString(sid);
         } catch (JwtException | IllegalArgumentException ex) {
             throw unauthorized();
         }
@@ -48,7 +54,7 @@ public class BookingAccess {
                 || !("USER".equals(role) || "ADMIN".equals(role))) {
             throw unauthorized();
         }
-        if (!Boolean.FALSE.equals(redis.hasKey("token:blacklist:" + token))) {
+        if (!Boolean.TRUE.equals(redis.hasKey("auth:session:{" + userId + "}:" + sessionId))) {
             throw unauthorized();
         }
         return new Caller(userId, "ADMIN".equals(role), email);

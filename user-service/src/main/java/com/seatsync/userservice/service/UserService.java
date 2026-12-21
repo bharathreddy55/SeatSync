@@ -9,16 +9,15 @@ import com.seatsync.userservice.model.User;
 import com.seatsync.userservice.model.UserActivity;
 import com.seatsync.userservice.repository.UserRepository;
 import com.seatsync.userservice.repository.UserActivityRepository;
-import com.seatsync.userservice.security.JwtTokenProvider;
-import com.seatsync.userservice.security.TokenBlacklistService;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class UserService {
@@ -26,21 +25,20 @@ public class UserService {
     private final UserRepository userRepository;
     private final UserActivityRepository userActivityRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JwtTokenProvider jwtTokenProvider;
     private final AuthenticationManager authenticationManager;
-    private final TokenBlacklistService tokenBlacklistService;
+    private final UserSessionService sessions;
 
     public UserService(UserRepository userRepository, UserActivityRepository userActivityRepository,
-                       PasswordEncoder passwordEncoder, JwtTokenProvider jwtTokenProvider,
-                       AuthenticationManager authenticationManager, TokenBlacklistService tokenBlacklistService) {
+                       PasswordEncoder passwordEncoder, AuthenticationManager authenticationManager,
+                       UserSessionService sessions) {
         this.userRepository = userRepository;
         this.userActivityRepository = userActivityRepository;
         this.passwordEncoder = passwordEncoder;
-        this.jwtTokenProvider = jwtTokenProvider;
         this.authenticationManager = authenticationManager;
-        this.tokenBlacklistService = tokenBlacklistService;
+        this.sessions = sessions;
     }
 
+    @Transactional
     public AuthResponse register(RegisterRequest request) {
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new IllegalArgumentException("Email already in use");
@@ -54,47 +52,24 @@ public class UserService {
                 .role(Role.USER)
                 .build();
 
-        userRepository.save(user);
-        userActivityRepository.save(new UserActivity(user.getEmail(), "REGISTER"));
+        User saved = userRepository.save(user);
+        userActivityRepository.save(new UserActivity(saved.getEmail(), "REGISTER"));
 
-        return authenticateAndBuildResponse(user.getEmail());
+        return sessions.start(saved);
     }
 
+    @Transactional
     public AuthResponse login(LoginRequest request) {
+        var account = userRepository.lockByEmail(request.getEmail());
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
         );
+        User user = account.orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password."));
 
         userActivityRepository.save(new UserActivity(request.getEmail(), "LOGIN"));
 
-        return authenticateAndBuildResponse(request.getEmail());
-    }
-
-    public AuthResponse refreshToken(String refreshToken) {
-        if (jwtTokenProvider.isRefreshTokenValid(refreshToken)) {
-            String email = jwtTokenProvider.extractUsername(refreshToken);
-            User user = userRepository.findByEmail(email)
-                    .orElseThrow(() -> new IllegalArgumentException("User not found"));
-
-            Map<String, Object> claims = new HashMap<>();
-            claims.put("role", user.getRole().name());
-            claims.put("userId", user.getId());
-            claims.put("name", user.getName());
-
-            String newAccessToken = jwtTokenProvider.generateToken(user.getEmail(), claims);
-            String newRefreshToken = jwtTokenProvider.generateRefreshToken(user.getEmail());
-
-            return AuthResponse.builder()
-                    .accessToken(newAccessToken)
-                    .refreshToken(newRefreshToken)
-                    .tokenType("Bearer")
-                    .id(user.getId())
-                    .name(user.getName())
-                    .email(user.getEmail())
-                    .role(user.getRole().name())
-                    .build();
-        }
-        throw new IllegalArgumentException("Invalid refresh token");
+        return sessions.start(user);
     }
 
     public UserResponse getProfile(String email) {
@@ -109,36 +84,6 @@ public class UserService {
                 .role(user.getRole().name())
                 .createdAt(user.getCreatedAt())
                 .build();
-    }
-
-    private AuthResponse authenticateAndBuildResponse(String email) {
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("role", user.getRole().name());
-        claims.put("userId", user.getId());
-        claims.put("name", user.getName());
-
-        String accessToken = jwtTokenProvider.generateToken(user.getEmail(), claims);
-        String refreshToken = jwtTokenProvider.generateRefreshToken(user.getEmail());
-
-        return AuthResponse.builder()
-                .accessToken(accessToken)
-                .refreshToken(refreshToken)
-                .tokenType("Bearer")
-                .id(user.getId())
-                .name(user.getName())
-                .email(user.getEmail())
-                .role(user.getRole().name())
-                .build();
-    }
-
-    public void logout(String token) {
-        String email = jwtTokenProvider.extractUsername(token);
-        userActivityRepository.save(new UserActivity(email, "LOGOUT"));
-        long lifespan = jwtTokenProvider.getRemainingLifespan(token);
-        tokenBlacklistService.blacklistToken(token, lifespan);
     }
 
     public List<UserActivity> getUserActivities(String email) {
