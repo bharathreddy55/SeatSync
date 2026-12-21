@@ -8,11 +8,12 @@ import com.seatsync.userservice.dto.ForgotPasswordRequest;
 import com.seatsync.userservice.dto.ResetPasswordRequest;
 import com.seatsync.userservice.service.UserService;
 import com.seatsync.userservice.service.PasswordResetService;
-import org.springframework.core.task.TaskRejectedException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.TransactionException;
 import jakarta.validation.Valid;
 
 import java.util.Map;
@@ -79,7 +80,7 @@ public class AuthController {
     public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
         try {
             passwordReset.requestReset(request.getEmail());
-        } catch (TaskRejectedException ex) {
+        } catch (DataAccessException | TransactionException ex) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
         return ResponseEntity.accepted().build();

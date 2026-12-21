@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -39,6 +40,7 @@ public class User {
     @LastModifiedDate
     @Column(name = "last_modified_at")
     private LocalDateTime lastModifiedAt;
+    private Instant passwordResetAt;
 
     public User() {}
 
@@ -61,6 +63,8 @@ public class User {
     public void setEmail(String email) { this.email = email; }
     public String getPassword() { return password; }
     public void setPassword(String password) { this.password = password; }
+    public Instant getPasswordResetAt() { return passwordResetAt; }
+    public void setPasswordResetAt(Instant passwordResetAt) { this.passwordResetAt = passwordResetAt; }
     public String getPhoneNumber() { return phoneNumber; }
     public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
     public Role getRole() { return role; }

@@ -156,7 +156,9 @@ Venue creation requires a name, location, and positive whole-number capacity. Sc
 
 Password reset requests return the same acceptance response for any valid email address. Links expire after 15 minutes. A successful reset changes the password and invalidates all outstanding links for that account in one database transaction. Links issued before this change must be requested again.
 
-The mail consumer retries failed password reset sends while the link is valid and skips expired links. A retried message uses the original single-use link.
+The user service saves each reset request in a PostgreSQL outbox before acknowledging it. The publisher discards requests for unknown addresses and retries Kafka failures with increasing delays. Each publication attempt issues a fresh link, so an outage does not leave the customer with an expired link. The request stays in the outbox until Kafka acknowledges it or a newer password reset makes it obsolete.
+
+The mail consumer retries SMTP failures while the published link is valid and skips expired links. If Kafka accepts a message but the publisher misses the acknowledgement, the customer may receive multiple emails. Completing a reset invalidates the other links for that account.
 
 Set `SEATSYNC_FRONTEND_URL` to the browser-facing frontend origin for each environment. Use the scheme, hostname, and optional port, such as `https://app.example.com`. The notification service appends `/reset-password`. Local Compose defaults to `http://localhost:5173`, and production Compose requires an explicit value in the shell or `.env`. For Kubernetes, provision a `seatsync-frontend` ConfigMap with a `SEATSYNC_FRONTEND_URL` entry in the notification service's namespace.
 

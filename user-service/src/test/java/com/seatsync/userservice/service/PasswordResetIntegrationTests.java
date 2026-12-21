@@ -5,6 +5,7 @@ import com.seatsync.userservice.dto.PasswordResetEvent;
 import com.seatsync.userservice.model.Role;
 import com.seatsync.userservice.model.User;
 import com.seatsync.userservice.repository.PasswordResetTokenRepository;
+import com.seatsync.userservice.repository.PasswordResetDeliveryRepository;
 import com.seatsync.userservice.repository.UserActivityRepository;
 import com.seatsync.userservice.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,12 +20,14 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -33,6 +36,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -41,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -49,7 +54,8 @@ import static org.mockito.Mockito.when;
 @Testcontainers
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({JpaConfig.class, PasswordResetService.class, PasswordResetIntegrationTests.EncoderConfig.class})
+@Import({JpaConfig.class, PasswordResetService.class, PasswordResetOutboxPublisher.class,
+        PasswordResetIntegrationTests.EncoderConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class PasswordResetIntegrationTests {
     private static final String EMAIL = "registered@example.test";
@@ -75,6 +81,14 @@ class PasswordResetIntegrationTests {
     @Autowired
     private PasswordResetService reset;
     @Autowired
+    private PasswordResetOutboxPublisher publisher;
+    @Autowired
+    private PasswordResetDeliveryRepository deliveries;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager manager;
+    @Autowired
     private UserRepository users;
     @Autowired
     private PasswordResetTokenRepository tokens;
@@ -87,6 +101,7 @@ class PasswordResetIntegrationTests {
 
     @BeforeEach
     void createAccount() {
+        deliveries.deleteAllInBatch();
         tokens.deleteAllInBatch();
         activities.deleteAllInBatch();
         users.deleteAllInBatch();
@@ -97,9 +112,53 @@ class PasswordResetIntegrationTests {
     @Test
     void unknownEmailDoesNotCreateOrPublishAResetLink() {
         reset.requestReset("unknown@example.test");
+        assertEquals(1, deliveries.count());
+        publisher.publishDue();
 
+        assertEquals(0, deliveries.count());
         assertEquals(0, tokens.count());
         verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void queuedResetSurvivesKafkaFailureAndANewPublisherCanDeliverIt() {
+        when(kafka.send(eq("password-resets"), any()))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("Broker unavailable")))
+                .thenReturn(CompletableFuture.completedFuture(null));
+        reset.requestReset(EMAIL);
+        verifyNoInteractions(kafka);
+        assertEquals(1, deliveries.count());
+
+        Instant attemptedAt = Instant.now();
+        publisher.publishDue();
+        assertEquals(1, deliveries.count());
+        assertTrue(deliveries.findTop10ByPublishAfterLessThanEqualOrderByPublishAfterAscIdAsc(
+                attemptedAt.plusSeconds(4)).isEmpty());
+        jdbc.update("update password_reset_outbox set publish_after = current_timestamp");
+        var restartedPublisher = new PasswordResetOutboxPublisher(deliveries, users, reset, kafka, manager);
+        restartedPublisher.publishDue();
+
+        assertEquals(0, deliveries.count());
+        var messages = ArgumentCaptor.forClass(PasswordResetEvent.class);
+        verify(kafka, times(2)).send(eq("password-resets"), messages.capture());
+        var sent = messages.getValue();
+        assertNotEquals(messages.getAllValues().get(0).getToken(), sent.getToken());
+        assertTrue(Instant.ofEpochMilli(sent.getExpiresAtEpochMillis()).isAfter(Instant.now()));
+        reset.resetPassword(sent.getToken(), "recoveredPassword");
+        assertTrue(passwordEncoder.matches("recoveredPassword", users.findByEmail(EMAIL).orElseThrow().getPassword()));
+    }
+
+    @Test
+    void skipsAnOlderQueuedRequestAfterAnotherLinkAlreadyResetThePassword() {
+        String token = createLink();
+        reset.requestReset(EMAIL);
+        reset.resetPassword(token, "updatedPassword");
+
+        publisher.publishDue();
+
+        verify(kafka, times(1)).send(eq("password-resets"), any());
+        assertEquals(0, deliveries.count());
+        assertEquals(0, tokens.count());
     }
 
     @Test
@@ -145,6 +204,7 @@ class PasswordResetIntegrationTests {
     private String createLink() {
         when(kafka.send(eq("password-resets"), any())).thenReturn(CompletableFuture.completedFuture(null));
         reset.requestReset(EMAIL);
+        publisher.publishDue();
         var messages = ArgumentCaptor.forClass(PasswordResetEvent.class);
         verify(kafka, atLeastOnce()).send(eq("password-resets"), messages.capture());
         return messages.getValue().getToken();
