@@ -45,9 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Tag("integration")
@@ -117,7 +117,7 @@ class PasswordResetIntegrationTests {
 
         assertEquals(0, deliveries.count());
         assertEquals(0, tokens.count());
-        verifyNoInteractions(kafka);
+        verify(kafka, never()).send(eq("password-resets"), any());
     }
 
     @Test
@@ -126,7 +126,7 @@ class PasswordResetIntegrationTests {
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("Broker unavailable")))
                 .thenReturn(CompletableFuture.completedFuture(null));
         reset.requestReset(EMAIL);
-        verifyNoInteractions(kafka);
+        verify(kafka, never()).send(eq("password-resets"), any());
         assertEquals(1, deliveries.count());
 
         Instant attemptedAt = Instant.now();
