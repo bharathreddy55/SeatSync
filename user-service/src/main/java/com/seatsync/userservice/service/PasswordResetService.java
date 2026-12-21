@@ -71,9 +71,10 @@ public class PasswordResetService {
         byte[] randomBytes = new byte[32];
         RANDOM.nextBytes(randomBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
-        tokens.save(new PasswordResetToken(digest(token), user.getId(), Instant.now().plus(LINK_LIFETIME)));
+        Instant expiresAt = Instant.now().plus(LINK_LIFETIME);
+        tokens.save(new PasswordResetToken(digest(token), user.getId(), expiresAt));
         activities.save(new UserActivity(user.getEmail(), "PASSWORD_RESET_INITIATED"));
-        return new PasswordResetEvent(user.getEmail(), user.getName(), token);
+        return new PasswordResetEvent(user.getEmail(), user.getName(), token, expiresAt.toEpochMilli());
     }
 
     @Transactional

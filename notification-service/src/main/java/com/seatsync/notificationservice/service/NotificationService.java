@@ -82,32 +82,25 @@ public class NotificationService {
     }
 
     public void sendPasswordResetEmail(PasswordResetEvent event) {
-        try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom("no-reply@seatsync.com");
-            message.setTo(event.getEmail());
-            message.setSubject("SeatSync Password Reset Request");
-            
-            String resetUrl = resetLinks.forToken(event.getToken());
-            
-            String body = String.format(
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom("no-reply@seatsync.com");
+        message.setTo(event.getEmail());
+        message.setSubject("SeatSync Password Reset Request");
+
+        String body = String.format(
                 "Dear %s,\n\n" +
                 "We received a request to reset your password for your SeatSync account.\n" +
-                "Please click the link below to set a new password. This link is valid for 15 minutes:\n\n" +
+                "Use the link below to set a new password. It expires 15 minutes after it was issued:\n\n" +
                 "%s\n\n" +
                 "If you did not request this, you can safely ignore this email.\n\n" +
                 "Best Regards,\n" +
                 "The SeatSync Team",
                 event.getUserName(),
-                resetUrl
-            );
-            
-            message.setText(body);
-            mailSender.send(message);
-            
-            log.info("Sent a password reset email");
-        } catch (Exception e) {
-            log.error("Could not send a password reset email: {}", e.getClass().getSimpleName());
-        }
+                resetLinks.forToken(event.getToken())
+        );
+
+        message.setText(body);
+        mailSender.send(message);
+        log.info("Sent a password reset email");
     }
 }
