@@ -23,8 +23,7 @@ spring:
         cors-configurations:
           '[/**]':
             allowedOrigins:
-              - "http://localhost:5173"
-              - "http://localhost:3000"
+              - "${SEATSYNC_FRONTEND_URL:http://localhost:5173}"
             allowedMethods:
               - GET
               - POST

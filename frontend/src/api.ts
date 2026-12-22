@@ -19,7 +19,8 @@ if (rawBaseURL && !rawBaseURL.startsWith('http://') && !rawBaseURL.startsWith('h
 
 const options = rawBaseURL ? { baseURL: rawBaseURL } : {};
 const api = axios.create(options);
-const sessionApi = axios.create(options);
+const sessionApi = axios.create({ ...options, withCredentials: true });
+const sessionHeader = 'X-SeatSync-Session';
 const refreshes = new Map<string, Promise<Session | null>>();
 const publicAuth = /^\/api\/auth\/(login|register|refresh|logout|forgot-password|reset-password)(\?|$)/;
 
@@ -46,20 +47,22 @@ api.interceptors.request.use((config: SessionRequest) => {
 function refreshSession(sessionId: string, usedToken?: string) {
   const running = refreshes.get(sessionId);
   if (running) return running;
-  const refresh = withSessionLock(sessionId, async () => {
+  const refresh = withSessionLock(async () => {
     const current = readSession();
     if (current?.sessionId !== sessionId) return null;
     if (current.accessToken !== usedToken) return current;
     try {
-      const { data } = await sessionApi.post<Session>('/api/auth/refresh', { refreshToken: current.refreshToken });
+      const { data } = await sessionApi.post<Session>('/api/auth/refresh', undefined, {
+        headers: { [sessionHeader]: sessionId },
+      });
       const latest = readSession();
-      if (latest?.sessionId !== sessionId) return null;
-      if (latest.refreshToken !== current.refreshToken) return latest;
+      if (latest?.sessionId !== sessionId || data.sessionId !== sessionId) return null;
+      if (latest.accessToken !== current.accessToken) return latest;
       saveSession(data);
       return data;
     } catch (error) {
       const latest = readSession();
-      if (latest?.sessionId === sessionId && latest.refreshToken !== current.refreshToken) return latest;
+      if (latest?.sessionId === sessionId && latest.accessToken !== current.accessToken) return latest;
       if (isAxiosError(error) && error.response?.status === 401) clearSession(current);
       throw error;
     }
@@ -80,11 +83,13 @@ api.interceptors.response.use(response => response, async error => {
 export async function logoutSession() {
   const started = readSession();
   if (!started) return;
-  await withSessionLock(started.sessionId, async () => {
+  await withSessionLock(async () => {
     const current = readSession();
     if (current?.sessionId !== started.sessionId) return;
     try {
-      await sessionApi.post('/api/auth/logout', { refreshToken: current.refreshToken });
+      await sessionApi.post('/api/auth/logout', undefined, {
+        headers: { [sessionHeader]: current.sessionId },
+      });
     } catch (error) {
       if (!isAxiosError(error) || error.response?.status !== 401) throw error;
     }

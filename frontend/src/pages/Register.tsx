@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api, { getErrorMessage } from '../api';
+import { withSessionLock } from '../session';
 import { UserPlus, Mail, Lock, User, AlertCircle } from 'lucide-react';
 
 export const Register: React.FC = () => {
@@ -19,8 +20,10 @@ export const Register: React.FC = () => {
     setError('');
     setSubmitting(true);
     try {
-      const response = await api.post('/api/auth/register', { name, email, password });
-      login(response.data);
+      await withSessionLock(async () => {
+        const response = await api.post('/api/auth/register', { name, email, password }, { withCredentials: true });
+        login(response.data);
+      });
       navigate('/');
     } catch (err: any) {
       setError(getErrorMessage(err, 'Email already in use or invalid input'));

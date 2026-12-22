@@ -62,16 +62,16 @@ public class UserSessionService {
     }
 
     @Transactional
-    public AuthResponse refresh(String refresh) {
-        var credential = loadCredential(refresh);
+    public AuthResponse refresh(String refresh, String sessionId) {
+        var credential = loadCredential(refresh, sessionId);
         String replacement = newToken();
         credential.session().rotate(digest(replacement));
         return response(credential.user(), credential.session(), replacement);
     }
 
     @Transactional
-    public void logout(String refresh) {
-        var credential = loadCredential(refresh);
+    public void logout(String refresh, String sessionId) {
+        var credential = loadCredential(refresh, sessionId);
         var session = credential.session();
         access.revoke(session.getUserId(), List.of(session.getId()));
         sessions.delete(session);
@@ -91,12 +91,13 @@ public class UserSessionService {
         sessions.removeExpired(Instant.now());
     }
 
-    private Credential loadCredential(String token) {
-        if (token == null || !REFRESH_TOKEN.matcher(token).matches()) throw invalidSession();
+    private Credential loadCredential(String token, String sessionId) {
+        if (sessionId == null || token == null || !REFRESH_TOKEN.matcher(token).matches()) throw invalidSession();
         String digest = digest(token);
         Long userId = sessions.findOwner(digest).orElseThrow(UserSessionService::invalidSession);
         User user = users.lockById(userId).orElseThrow(UserSessionService::invalidSession);
         UserSession session = sessions.findByRefreshDigest(digest).filter(candidate -> userId.equals(candidate.getUserId())
+                && candidate.getId().toString().equals(sessionId)
                 && candidate.getExpiresAt().isAfter(Instant.now())).orElseThrow(UserSessionService::invalidSession);
         if (!access.isActive(userId, session.getId())) throw invalidSession();
         return new Credential(user, session);
@@ -108,6 +109,7 @@ public class UserSessionService {
                 .refreshToken(refresh).tokenType("Bearer").id(user.getId()).name(user.getName())
                 .email(user.getEmail()).role(user.getRole().name()).build();
         response.setSessionId(session.getId().toString());
+        response.setSessionExpiresAt(session.getExpiresAt());
         return response;
     }
 

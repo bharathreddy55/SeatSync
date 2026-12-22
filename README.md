@@ -98,8 +98,8 @@ The consumer retries temporary email delivery failures. Delivery is at least onc
 SeatSync employs a stateless authentication architecture using JSON Web Tokens (JWT) to secure access across microservices without relying on server-side session memory:
 * **Sessions:** Login creates a seven-day session with a 15-minute access token and a single-use refresh credential. PostgreSQL stores the refresh digest. The user, booking, and event services use the same Redis instance to check whether an access token's session is active.
 * **Securing Requests:** The React client attaches the `Authorization: Bearer <token>` header to all outgoing API requests routed through the Spring Cloud API Gateway.
-* **Refresh and revocation:** The browser uses the configured API origin and shares one refresh for concurrent requests. Each refresh consumes the previous credential. Logout ends the current session and a password reset ends all sessions for that account.
-* **Rollout:** Deploy user, booking, event, and frontend changes together. Existing users sign in again. The browser still stores the session in local storage. Moving refresh credentials to an HttpOnly cookie remains a deployment hardening task.
+* **Refresh and revocation:** The browser sends refresh credentials in a host-only HttpOnly cookie scoped to `/api/auth`. HTTPS deployments use a Secure cookie. Each refresh consumes the previous credential. Logout ends the current session and a password reset ends all sessions for that account.
+* **Cookie rollout:** Deploy the gateway, user service, and frontend together. Existing users sign in again. Serve the frontend and API on the same site or route `/api` through the frontend origin so refresh can work in browsers that block third-party cookies.
 
 ---
 
@@ -161,7 +161,7 @@ The user service saves each reset request in a PostgreSQL outbox before acknowle
 
 The mail consumer retries SMTP failures while the published link is valid and skips expired links. If Kafka accepts a message but the publisher misses the acknowledgement, the customer may receive multiple emails. Completing a reset invalidates the other links for that account.
 
-Set `SEATSYNC_FRONTEND_URL` to the browser-facing frontend origin for each environment. Use the scheme, hostname, and optional port, such as `https://app.example.com`. The notification service appends `/reset-password`. Local Compose defaults to `http://localhost:5173`, and production Compose requires an explicit value in the shell or `.env`. For Kubernetes, provision a `seatsync-frontend` ConfigMap with a `SEATSYNC_FRONTEND_URL` entry in the notification service's namespace.
+Set `SEATSYNC_FRONTEND_URL` to the browser-facing frontend origin, such as `https://app.example.com`. Use the scheme, hostname, and any non-default port. The gateway allows credentialed requests from this origin, the user service checks it on requests that set or use the session cookie, and the notification service uses it to build reset links. Local Compose defaults to `http://localhost:5173`. Production Compose requires an explicit HTTPS origin in the shell or `.env`. For Kubernetes, provision a `seatsync-frontend` ConfigMap with a `SEATSYNC_FRONTEND_URL` entry for the gateway, user, and notification deployments.
 
 For Kubernetes, provision the separately managed Secrets `seatsync-jwt` with key `JWT_SECRET` and `seatsync-inventory-signing` with key `INVENTORY_SIGNING_KEY`.
 

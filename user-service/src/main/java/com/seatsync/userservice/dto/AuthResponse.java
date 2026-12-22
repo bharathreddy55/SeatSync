@@ -1,5 +1,9 @@
 package com.seatsync.userservice.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+import java.time.Instant;
+
 public class AuthResponse {
     private String accessToken;
     private String refreshToken;
@@ -9,6 +13,7 @@ public class AuthResponse {
     private String email;
     private String role;
     private String sessionId;
+    private Instant sessionExpiresAt;
 
     public AuthResponse() {}
 
@@ -24,6 +29,7 @@ public class AuthResponse {
 
     public String getAccessToken() { return accessToken; }
     public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
+    @JsonIgnore
     public String getRefreshToken() { return refreshToken; }
     public void setRefreshToken(String refreshToken) { this.refreshToken = refreshToken; }
     public String getTokenType() { return tokenType; }
@@ -38,6 +44,9 @@ public class AuthResponse {
     public void setRole(String role) { this.role = role; }
     public String getSessionId() { return sessionId; }
     public void setSessionId(String sessionId) { this.sessionId = sessionId; }
+    @JsonIgnore
+    public Instant getSessionExpiresAt() { return sessionExpiresAt; }
+    public void setSessionExpiresAt(Instant sessionExpiresAt) { this.sessionExpiresAt = sessionExpiresAt; }
 
     public static AuthResponseBuilder builder() {
         return new AuthResponseBuilder();

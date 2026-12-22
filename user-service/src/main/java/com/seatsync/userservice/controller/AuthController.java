@@ -6,18 +6,19 @@ import com.seatsync.userservice.dto.RegisterRequest;
 import com.seatsync.userservice.dto.UserResponse;
 import com.seatsync.userservice.dto.ForgotPasswordRequest;
 import com.seatsync.userservice.dto.ResetPasswordRequest;
+import com.seatsync.userservice.security.RefreshCookie;
 import com.seatsync.userservice.service.UserService;
 import com.seatsync.userservice.service.PasswordResetService;
 import com.seatsync.userservice.service.UserSessionService;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.TransactionException;
 import jakarta.validation.Valid;
-
-import java.util.Map;
 
 import com.seatsync.userservice.model.UserActivity;
 import java.util.List;
@@ -29,26 +30,36 @@ public class AuthController {
     private final UserService userService;
     private final PasswordResetService passwordReset;
     private final UserSessionService sessions;
+    private final RefreshCookie refreshCookie;
 
-    public AuthController(UserService userService, PasswordResetService passwordReset, UserSessionService sessions) {
+    public AuthController(UserService userService, PasswordResetService passwordReset, UserSessionService sessions,
+                          RefreshCookie refreshCookie) {
         this.userService = userService;
         this.passwordReset = passwordReset;
         this.sessions = sessions;
+        this.refreshCookie = refreshCookie;
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.ok(userService.register(request));
+    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request,
+                                                 @RequestHeader(value = HttpHeaders.ORIGIN, required = false) String origin) {
+        refreshCookie.requireTrustedOrigin(origin);
+        return authenticated(userService.register(request));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        return ResponseEntity.ok(userService.login(request));
+    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,
+                                              @RequestHeader(value = HttpHeaders.ORIGIN, required = false) String origin) {
+        refreshCookie.requireTrustedOrigin(origin);
+        return authenticated(userService.login(request));
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<AuthResponse> refresh(@RequestBody Map<String, String> requestBody) {
-        return ResponseEntity.ok(sessions.refresh(requestBody.get("refreshToken")));
+    public ResponseEntity<AuthResponse> refresh(@CookieValue(value = RefreshCookie.NAME, required = false) String token,
+                                                @RequestHeader(value = RefreshCookie.SESSION_HEADER, required = false) String sessionId,
+                                                @RequestHeader(value = HttpHeaders.ORIGIN, required = false) String origin) {
+        refreshCookie.requireTrustedOrigin(origin);
+        return authenticated(sessions.refresh(token, sessionId));
     }
 
     @GetMapping("/profile")
@@ -68,9 +79,23 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@RequestBody Map<String, String> requestBody) {
-        sessions.logout(requestBody.get("refreshToken"));
-        return ResponseEntity.ok().build();
+    public ResponseEntity<Void> logout(@CookieValue(value = RefreshCookie.NAME, required = false) String token,
+                                       @RequestHeader(value = RefreshCookie.SESSION_HEADER, required = false) String sessionId,
+                                       @RequestHeader(value = HttpHeaders.ORIGIN, required = false) String origin) {
+        refreshCookie.requireTrustedOrigin(origin);
+        sessions.logout(token, sessionId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, refreshCookie.clear().toString())
+                .build();
+    }
+
+    private ResponseEntity<AuthResponse> authenticated(AuthResponse response) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE,
+                        refreshCookie.issue(response.getRefreshToken(), response.getSessionExpiresAt()).toString())
+                .body(response);
     }
 
     @PostMapping("/forgot-password")

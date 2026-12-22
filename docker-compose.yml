@@ -90,6 +90,7 @@ services:
       - discovery-server
       - redis
     environment:
+      SEATSYNC_FRONTEND_URL: "${SEATSYNC_FRONTEND_URL:-http://localhost:5173}"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -110,6 +111,7 @@ services:
       - redis
       - kafka
     environment:
+      SEATSYNC_FRONTEND_URL: "${SEATSYNC_FRONTEND_URL:-http://localhost:5173}"
       JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       DB_HOST: postgres-db
       DB_PORT: 5432

@@ -51,6 +51,7 @@ services:
     depends_on:
       - discovery-server
     environment:
+      SEATSYNC_FRONTEND_URL: "${SEATSYNC_FRONTEND_URL:?Set SEATSYNC_FRONTEND_URL to the public frontend origin}"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       REDIS_HOST: calm-baboon-152050.upstash.io
       REDIS_PORT: 6379
@@ -70,6 +71,7 @@ services:
       - discovery-server
       - kafka
     environment:
+      SEATSYNC_FRONTEND_URL: "${SEATSYNC_FRONTEND_URL:?Set SEATSYNC_FRONTEND_URL to the public frontend origin}"
       JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a base64 signing key}"
       USER_DB_URL: jdbc:postgresql://ep-green-sunset-az377eth-pooler.c-3.ap-southeast-1.aws.neon.tech/seatsync_user_db?sslmode=require
       DB_USER: neondb_owner

@@ -58,6 +58,9 @@ jwt:
   expiration: 900000 # 15 minutes
   refreshExpiration: 604800000 # 7 days
 
+seatsync:
+  frontend-url: ${SEATSYNC_FRONTEND_URL:http://localhost:5173}
+
 management:
   endpoints:
     web:

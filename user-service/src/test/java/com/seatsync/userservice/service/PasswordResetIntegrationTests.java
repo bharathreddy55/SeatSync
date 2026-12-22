@@ -235,18 +235,20 @@ class PasswordResetIntegrationTests {
     @Test
     void refreshRotatesTheCredentialAndLogoutRevokesTheSession() {
         var initial = startSession();
-        var rotated = sessions.refresh(initial.getRefreshToken());
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ResponseStatusException.class,
+                () -> sessions.refresh(initial.getRefreshToken(), "other-session")).getStatusCode());
+        var rotated = sessions.refresh(initial.getRefreshToken(), initial.getSessionId());
         assertEquals(initial.getSessionId(), rotated.getSessionId());
         assertNotEquals(initial.getRefreshToken(), rotated.getRefreshToken());
         assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ResponseStatusException.class,
-                () -> sessions.refresh(initial.getRefreshToken())).getStatusCode());
+                () -> sessions.refresh(initial.getRefreshToken(), initial.getSessionId())).getStatusCode());
 
-        sessions.logout(rotated.getRefreshToken());
+        sessions.logout(rotated.getRefreshToken(), rotated.getSessionId());
 
         verify(sessionAccess).revoke(initial.getId(), List.of(UUID.fromString(initial.getSessionId())));
         assertEquals(0, sessionRecords.count());
         assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ResponseStatusException.class,
-                () -> sessions.refresh(rotated.getRefreshToken())).getStatusCode());
+                () -> sessions.refresh(rotated.getRefreshToken(), rotated.getSessionId())).getStatusCode());
     }
 
     @Test
@@ -260,8 +262,8 @@ class PasswordResetIntegrationTests {
         verify(sessionAccess).revoke(eq(first.getId()), org.mockito.ArgumentMatchers.argThat(ids ->
                 ids.containsAll(List.of(UUID.fromString(first.getSessionId()), UUID.fromString(second.getSessionId())))));
         assertEquals(0, sessionRecords.count());
-        assertThrows(ResponseStatusException.class, () -> sessions.refresh(first.getRefreshToken()));
-        assertThrows(ResponseStatusException.class, () -> sessions.refresh(second.getRefreshToken()));
+        assertThrows(ResponseStatusException.class, () -> sessions.refresh(first.getRefreshToken(), first.getSessionId()));
+        assertThrows(ResponseStatusException.class, () -> sessions.refresh(second.getRefreshToken(), second.getSessionId()));
     }
 
     private com.seatsync.userservice.dto.AuthResponse startSession() {

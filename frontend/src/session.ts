@@ -1,7 +1,6 @@
 export interface Session {
   sessionId: string;
   accessToken: string;
-  refreshToken: string;
   id: number;
   name: string;
   email: string;
@@ -13,21 +12,26 @@ const changeEvent = 'seatsync:session';
 
 export function readSession(): Session | null {
   try {
-    const session = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as Session | null;
-    return session?.sessionId && session.accessToken && session.refreshToken ? session : null;
+    localStorage.removeItem('refreshToken');
+    const session = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as (Session & { refreshToken?: string }) | null;
+    if (session && Object.hasOwn(session, 'refreshToken')) {
+      localStorage.removeItem(storageKey);
+      return null;
+    }
+    return session?.sessionId && session.accessToken ? session : null;
   } catch {
     return null;
   }
 }
 
-export function saveSession(session: Session) {
-  localStorage.setItem(storageKey, JSON.stringify(session));
+export function saveSession({ sessionId, accessToken, id, name, email, role }: Session) {
+  localStorage.setItem(storageKey, JSON.stringify({ sessionId, accessToken, id, name, email, role }));
   window.dispatchEvent(new Event(changeEvent));
 }
 
 export function clearSession(expected: Session) {
   const current = readSession();
-  if (current?.sessionId === expected.sessionId && current.refreshToken === expected.refreshToken) {
+  if (current?.sessionId === expected.sessionId && current.accessToken === expected.accessToken) {
     localStorage.removeItem(storageKey);
     window.dispatchEvent(new Event(changeEvent));
   }
@@ -45,6 +49,6 @@ export function watchSession(listener: () => void) {
   };
 }
 
-export function withSessionLock<T>(sessionId: string, action: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request(`seatsync.session.${sessionId}`, action) : action();
+export function withSessionLock<T>(action: () => Promise<T>): Promise<T> {
+  return navigator.locks ? navigator.locks.request(storageKey, action) : action();
 }
