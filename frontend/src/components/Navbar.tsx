@@ -26,7 +26,7 @@ export const Navbar: React.FC = () => {
   const isActive = (path: string) => location.pathname === path;
 
   return (
-    <nav className="glass-panel sticky top-0 z-50 px-8 py-4 flex items-center justify-between border-b border-white/5 shadow-xl backdrop-blur-lg">
+    <nav className="glass-panel sticky top-0 z-50 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-white/5 px-4 py-4 shadow-xl backdrop-blur-lg sm:px-8">
       <Link to="/" className="flex items-center gap-2.5 font-black text-2xl tracking-wide">
         <div className="relative">
           <Ticket className="h-8 w-8 text-emerald-400 rotate-12 transform hover:rotate-45 transition-transform duration-300" />
@@ -85,7 +85,8 @@ export const Navbar: React.FC = () => {
             {logoutError && <p role="alert" className="text-xs text-rose-300">{logoutError}</p>}
           </>
         ) : (
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-4 sm:gap-6">
+            <Link to="/demo" className="text-sm font-semibold text-emerald-300 hover:text-emerald-200">Guest demo</Link>
             <Link to="/login" className="text-sm font-semibold text-gray-400 hover:text-white transition-colors">Login</Link>
             <Link to="/register" className="glow-btn bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-sm px-5 py-2.5 rounded-xl shadow-lg hover:shadow-emerald-500/10 transition-all border border-emerald-400/20">
               Sign Up

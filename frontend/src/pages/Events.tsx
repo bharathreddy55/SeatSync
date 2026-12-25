@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../api';
 import { useAuth } from '../context/AuthContext';
+import { demoEvents } from '../demo';
 import { 
   Search, Calendar, MapPin, Clock, Sparkles, ArrowRight, 
   Music, Trophy, Film, Presentation, Eye, X 
@@ -37,13 +38,12 @@ interface Booking {
   bookingTime: string;
 }
 
-export const Events: React.FC = () => {
+export const Events: React.FC<{ demo?: boolean }> = ({ demo = false }) => {
   const { user } = useAuth();
   const [events, setEvents] = useState<Event[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
 
   // Monitor Modal states
   const [showMonitorModal, setShowMonitorModal] = useState(false);
@@ -52,13 +52,17 @@ export const Events: React.FC = () => {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
 
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = !demo && user?.role === 'ADMIN';
+  const visibleEvents = demo && selectedCategory !== 'All'
+    ? events.filter(event => demoEvents.some(sample => sample.id === event.id && sample.category === selectedCategory))
+    : events;
 
-  useEffect(() => {
-    fetchEvents();
-  }, []);
-
-  const fetchEvents = async () => {
+  const fetchEvents = useCallback(async () => {
+    if (demo) {
+      setEvents(demoEvents);
+      setLoading(false);
+      return;
+    }
     try {
       const response = await api.get('/api/events');
       setEvents(response.data);
@@ -67,10 +71,20 @@ export const Events: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [demo]);
+
+  useEffect(() => {
+    void fetchEvents();
+  }, [fetchEvents]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (demo) {
+      const query = searchQuery.trim().toLowerCase();
+      setEvents(demoEvents.filter(({ title, venue, description }) =>
+        `${title} ${venue.name} ${venue.location} ${description}`.toLowerCase().includes(query)));
+      return;
+    }
     if (!searchQuery.trim()) {
       fetchEvents();
       return;
@@ -157,7 +171,8 @@ export const Events: React.FC = () => {
           </span>
         </h1>
         <p className="text-gray-400 text-lg max-w-2xl mx-auto font-medium">
-          Browse events, pick your seats, and reserve them for five minutes while you check out.
+          {demo ? 'Pick sample seats and try a multi-seat reservation and checkout.'
+            : 'Browse events, pick your seats, and reserve them for five minutes while you check out.'}
         </p>
       </div>
 
@@ -186,7 +201,7 @@ export const Events: React.FC = () => {
 
         {/* Category selector pills */}
         <div className="flex justify-center items-center gap-3 flex-wrap">
-          {['All', 'Concerts', 'Sports', 'Theater', 'Conferences'].map((cat) => (
+          {(demo ? ['All', 'Concerts', 'Sports', 'Theater'] : ['All', 'Concerts', 'Sports', 'Theater', 'Conferences']).map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
@@ -208,11 +223,13 @@ export const Events: React.FC = () => {
           <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-emerald-400"></div>
           <p className="text-gray-500 text-sm font-semibold tracking-wider uppercase animate-pulse">Syncing Event Databases...</p>
         </div>
-      ) : events.length === 0 ? (
+      ) : visibleEvents.length === 0 ? (
         <div className="text-center py-24 glass-panel rounded-2xl max-w-xl mx-auto border border-white/5">
-          <p className="text-xl text-gray-400 font-semibold">No live events found matching your query.</p>
+          <p className="text-xl text-gray-400 font-semibold">
+            {demo ? 'No sample events match your search.' : 'No live events found matching your query.'}
+          </p>
           <button 
-            onClick={() => { setSearchQuery(''); fetchEvents(); }} 
+            onClick={() => { setSearchQuery(''); setSelectedCategory('All'); fetchEvents(); }}
             className="mt-4 bg-white/5 border border-white/10 px-5 py-2.5 rounded-xl text-emerald-400 font-bold text-sm hover:bg-white/10 transition-all cursor-pointer"
           >
             Show All Events
@@ -220,10 +237,9 @@ export const Events: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {events.map((event) => (
+          {visibleEvents.map((event) => (
             <div
               key={event.id}
-              onClick={() => navigate(`/events/${event.id}`)}
               className="glass-card rounded-2xl overflow-hidden cursor-pointer flex flex-col h-full group glow-border"
             >
               {/* Event Cover Banner */}
@@ -239,7 +255,7 @@ export const Events: React.FC = () => {
                   {isAdmin ? (
                     <button
                       onClick={(e) => handleOpenMonitor(e, event)}
-                      className="p-2 bg-slate-950/80 hover:bg-indigo-500 hover:text-slate-950 border border-white/10 rounded-full transition-all duration-200 shadow-md cursor-pointer hover:scale-110 z-10 text-indigo-400 hover:border-indigo-400"
+                      className="relative p-2 bg-slate-950/80 hover:bg-indigo-500 hover:text-slate-950 border border-white/10 rounded-full transition-all duration-200 shadow-md cursor-pointer hover:scale-110 z-20 text-indigo-400 hover:border-indigo-400"
                       title="Monitor live occupancy & metrics"
                     >
                       <Eye className="h-4.5 w-4.5" />
@@ -276,10 +292,14 @@ export const Events: React.FC = () => {
                 </div>
 
                 {/* Buy Ticket indicator */}
-                <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-emerald-400 group-hover:text-emerald-300 transition-all pt-2">
+                <Link
+                  to={`${demo ? '/demo' : ''}/events/${event.id}`}
+                  aria-label={`Explore tickets for ${event.title}`}
+                  className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-emerald-400 group-hover:text-emerald-300 transition-all pt-2 after:absolute after:inset-0 after:z-10 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:outline-emerald-300"
+                >
                   <span>Explore Tickets</span>
                   <ArrowRight className="h-4 w-4 transform group-hover:translate-x-1.5 transition-transform duration-200" />
-                </div>
+                </Link>
               </div>
             </div>
           ))}

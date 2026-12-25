@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import api, { getErrorMessage } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { demoEvents, demoHoldMs, getDemoSeats } from '../demo';
 import { Calendar, MapPin, Clock, AlertCircle, Info, Landmark } from 'lucide-react';
 
 interface Event {
@@ -26,7 +27,7 @@ interface Seat {
   status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'CANCELLED';
 }
 
-export const EventDetails: React.FC = () => {
+export const EventDetails: React.FC<{ demo?: boolean }> = ({ demo = false }) => {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -41,13 +42,17 @@ export const EventDetails: React.FC = () => {
   const [selectedSeats, setSelectedSeats] = useState<Seat[]>([]);
   const [holdingSeatId, setHoldingSeatId] = useState<number | null>(null);
 
-  useEffect(() => {
-    fetchEventAndSeats();
-  }, [id]);
-
-  const fetchEventAndSeats = async () => {
+  const fetchEventAndSeats = useCallback(async () => {
     setLoading(true);
     setError('');
+    if (demo) {
+      const sample = demoEvents.find(event => String(event.id) === id);
+      setEvent(sample ?? null);
+      setSeats(sample ? getDemoSeats(sample.id) : []);
+      if (!sample) setError('This sample event could not be found.');
+      setLoading(false);
+      return;
+    }
     try {
       const eventRes = await api.get(`/api/events/${id}`);
       setEvent(eventRes.data);
@@ -63,7 +68,12 @@ export const EventDetails: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [demo, id]);
+
+  useEffect(() => {
+    setSelectedSeats([]);
+    void fetchEventAndSeats();
+  }, [fetchEventAndSeats]);
 
   const handleSelectSeat = (seat: Seat) => {
     if (event?.status !== 'ACTIVE' || seat.status !== 'AVAILABLE') return;
@@ -83,6 +93,12 @@ export const EventDetails: React.FC = () => {
 
   const handleBookSelectedSeats = async () => {
     if (event?.status !== 'ACTIVE' || selectedSeats.length !== maxSeats || holdingSeatId !== null) return;
+    if (demo) {
+      navigate(`/demo/checkout/${event.id}`, {
+        state: { seatIds: selectedSeats.map(seat => seat.id), expiresAt: Date.now() + demoHoldMs },
+      });
+      return;
+    }
     if (!user) {
       navigate('/login');
       return;
@@ -122,12 +138,12 @@ export const EventDetails: React.FC = () => {
           <AlertCircle className="h-5 w-5 shrink-0" />
           <span className="text-sm font-bold">{error}</span>
         </div>
-        <button 
+        {demo ? <Link to="/demo" className="font-bold text-emerald-300 underline">Browse sample events</Link> : <button
           onClick={fetchEventAndSeats} 
           className="bg-white/5 border border-white/10 px-5 py-2.5 rounded-xl text-emerald-400 font-bold hover:bg-white/10 cursor-pointer"
         >
           Retry Connection
-        </button>
+        </button>}
       </div>
     );
   }
@@ -190,7 +206,7 @@ export const EventDetails: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 items-start">
         
         {/* Seating Grid Map */}
-        <div className="lg:col-span-2 glass-panel p-8 md:p-10 rounded-3xl shadow-2xl border border-white/5 flex flex-col items-center">
+        <div className="lg:col-span-2 glass-panel min-w-0 p-5 md:p-10 rounded-3xl shadow-2xl border border-white/5 flex flex-col items-center">
           <h2 className="text-xl font-bold tracking-tight text-white mb-8 text-center w-full border-b border-white/5 pb-4.5 uppercase tracking-wider">
             VENUE SEATING MAP
           </h2>
@@ -201,7 +217,8 @@ export const EventDetails: React.FC = () => {
           </div>
 
           {/* Seating Row Layout */}
-          <div className="space-y-4 w-full overflow-x-auto pb-4 flex flex-col items-center">
+          <div className="w-full overflow-x-auto pb-4">
+            <div className="mx-auto w-max space-y-4">
             {Object.keys(groupedSeats).map((rowLetter) => (
               <div key={rowLetter} className="flex items-center gap-3 min-w-max">
                 <span className="w-6 text-right font-black text-gray-500 text-sm mr-2">{rowLetter}</span>
@@ -235,6 +252,7 @@ export const EventDetails: React.FC = () => {
                         key={seat.id}
                         disabled={event.status !== 'ACTIVE' || (!isAvailable && !isSelected) || isHolding}
                         onClick={() => handleSelectSeat(seat)}
+                        aria-pressed={isSelected}
                         className={`w-9.5 h-9.5 rounded-lg text-xxs font-extrabold flex items-center justify-center transition-all duration-200 ${btnClass}`}
                         title={`Seat ${seat.seatNumber} - $${seat.price} (${seat.status})`}
                       >
@@ -246,6 +264,7 @@ export const EventDetails: React.FC = () => {
                 <span className="w-6 text-left font-black text-gray-500 text-sm ml-2">{rowLetter}</span>
               </div>
             ))}
+            </div>
           </div>
 
           {/* Legend */}
@@ -283,8 +302,9 @@ export const EventDetails: React.FC = () => {
           <div className="space-y-6">
             {/* Number of Seats Dropdown Selector */}
             <div>
-              <label className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2.5">Number of Seats to Book</label>
+              <label htmlFor="seat-count" className="block text-gray-400 text-xxs font-bold uppercase tracking-wider mb-2.5">Number of Seats to Book</label>
               <select
+                id="seat-count"
                 value={maxSeats}
                 disabled={event.status !== 'ACTIVE'}
                 onChange={(e) => {

@@ -13,6 +13,30 @@
   <img src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" />
 </p>
 
+## Try SeatSync as a guest
+
+Open `/demo` on the frontend, or choose **Guest demo** on the sign-in screen. From a local checkout, run `npm ci` and `npm run dev` in `frontend`, then open [the guest demo](http://localhost:5173/demo).
+
+Choose **Harbor Lights Concert**, set the seat count to **2**, then select **A1** and **A2**. Confirm the simulated checkout to see both seats on one reservation. The demo includes three fictional events, each with 48 seats and a mix of available, held, and booked inventory. It runs in the browser without an account, email, payment details, or backend services.
+
+### Walkthroughs
+
+- [Reserve two seats in one checkout](docs/demo/multi-seat-checkout.mp4)
+- [Find sample events and open the seat map on mobile](docs/demo/find-sample-events.mp4)
+
+### Screenshots from the guest demo
+
+![SeatSync sample event catalog](docs/demo/guest-catalog.png)
+
+<details>
+<summary>Seat selection and reservation confirmation</summary>
+
+![Two selected seats in the SeatSync venue map](docs/demo/seat-selection.png)
+
+![Confirmed two-seat demo reservation with one reference](docs/demo/demo-confirmation.png)
+
+</details>
+
 ---
 
 ## 💡 The Core Problem: Race Conditions in Seat Selection

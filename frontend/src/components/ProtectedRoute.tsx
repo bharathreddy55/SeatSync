@@ -2,7 +2,10 @@ import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const ProtectedRoute: React.FC<{ children: React.ReactNode; guestRedirect?: string }> = ({
+  children,
+  guestRedirect = '/login',
+}) => {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -14,7 +17,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={guestRedirect} replace />;
   }
 
   return <>{children}</>;
